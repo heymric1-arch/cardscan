@@ -1,0 +1,766 @@
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+function toast(t){ const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 2400); }
+function enable(a, url){ a.href = url; a.classList.remove("off"); }
+function disable(a){ a.removeAttribute("href"); a.classList.add("off"); }
+
+/* ---------- Gradations ---------- */
+const NUM = ["10","9.5","9","8.5","8","7.5","7","6.5","6","5.5","5","4.5","4","3.5","3","2.5","2","1.5","1"];
+const CONDITIONS = [["MT","Mint"],["NM","Near Mint"],["EX","Excellent"],["GD","Good"],["LP","Light Played"],["PL","Played"],["PO","Poor"]];
+const google = (g, c) => "https://www.google.com/search?q=" + encodeURIComponent(g + " vérification certificat " + c);
+const GRADERS = {
+  PSA:   { color:"#e2232e", grades:NUM, lookup:c => "https://www.psacard.com/cert/" + c + "/psa", direct:true },
+  CGC:   { color:"#2f6fe4", grades:["10 Perfect","10 Pristine", ...NUM], lookup:c => "https://www.cgccards.com/certlookup/" + c + "/", direct:true },
+  BGS:   { color:"#a8a9ad", grades:["10 Black Label","10 Pristine", ...NUM], lookup:c => google("Beckett BGS", c) },
+  PCA:   { color:"#1d4ed8", grades:["10+", ...NUM], lookup:c => google("PCA grading", c) },
+  Aura:  { label:"Collect Aura", color:"#8b5cf6", grades:NUM, lookup:c => google("Collect Aura", c) },
+  CCC:   { color:"#0ea5a4", grades:NUM, lookup:c => google("CCC grading", c) },
+  SGC:   { color:"#111827", grades:NUM, lookup:c => google("SGC", c) },
+  TAG:   { color:"#f59e0b", grades:NUM, lookup:c => google("TAG grading", c) },
+  Autre: { color:"#64748b", grades:NUM, lookup:c => google("carte gradée", c) },
+  Loose: { color:"#3b82f6", grades:CONDITIONS.map(c => c[0]), loose:true }
+};
+const gLabel = g => (GRADERS[g] && GRADERS[g].label) || g;
+const isLoose = g => !!(GRADERS[g] && GRADERS[g].loose);
+function condName(code){ const c = CONDITIONS.find(x => x[0] === code); return c ? c[1] : code; }
+function gradeText(x){ return isLoose(x.grader) ? x.grade : gLabel(x.grader) + " " + x.grade; }
+
+let grader = "PSA";
+try { grader = localStorage.getItem("cardGrader") || "PSA"; } catch (e) {}
+if (!GRADERS[grader]) grader = "PSA";
+
+function renderChips(){
+  $("graderChips").innerHTML = Object.keys(GRADERS).map(g =>
+    `<button class="chip ${g === grader ? "on" : ""}" style="--gc:${GRADERS[g].color}" onclick="pickGrader('${g}')">${esc(gLabel(g))}</button>`).join("");
+}
+function fillGrades(g, keep){
+  const G = GRADERS[g];
+  $("grade").innerHTML = G.grades.map(v => `<option value="${esc(v)}">${esc(G.loose ? v + " · " + condName(v) : v)}</option>`).join("");
+  $("gradeLbl").textContent = G.loose ? "État" : "Note " + gLabel(g);
+  if (keep && G.grades.includes(keep)) $("grade").value = keep;
+  else $("grade").value = G.loose ? "NM" : "10";
+}
+function applyGraderUI(){
+  const G = GRADERS[grader];
+  document.documentElement.style.setProperty("--gc", G.color);
+  $("slabInput").classList.toggle("hide", !!G.loose);
+  $("looseInput").classList.toggle("hide", !G.loose);
+  $("certCard").classList.toggle("hide", !!G.loose);
+  updateRecoUI();
+  $("salesN").textContent = G.loose ? "1" : "2";
+  $("slab").classList.toggle("loose", !!G.loose);
+  $("slabLabel").classList.toggle("loose", !!G.loose);
+  renderChips();
+}
+function pickGrader(g){
+  if (scanning) stopScan();
+  grader = g;
+  try { localStorage.setItem("cardGrader", g); } catch (e) {}
+  if (cur && !cur.saved) {             // carte en cours pas encore liée à une autre gradation
+    cur.grader = g; fillGrades(g, cur.grade); cur.grade = $("grade").value;
+    if (isLoose(g)) cur.cert = "";
+  } else { cur = null; fillGrades(g); }
+  applyGraderUI(); fillForm(); $("msg").innerHTML = "";
+}
+
+/* ---------- Base de données locale (IndexedDB) ---------- */
+let db;
+function openDB(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("psaScanner", 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains("history")) d.createObjectStore("history", { keyPath: "id" });
+      if (!d.objectStoreNames.contains("vault")) d.createObjectStore("vault", { keyPath: "id" });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function tx(store, mode, fn){
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode), s = t.objectStore(store);
+    const out = fn(s);
+    t.oncomplete = () => res(out && out.result !== undefined ? out.result : undefined);
+    t.onerror = () => rej(t.error);
+  });
+}
+const put = (store, obj) => tx(store, "readwrite", s => s.put(obj));
+const del = (store, id) => tx(store, "readwrite", s => s.delete(id));
+const clearStore = store => tx(store, "readwrite", s => s.clear());
+function norm(x){ if (!x.grader) x.grader = "PSA"; if (x.game === undefined) x.game = "Pokemon"; return x; }
+const all = async store => (await tx(store, "readonly", s => s.getAll())).map(norm);
+
+/* ---------- Carte en cours ---------- */
+let cur = null;   // { id, grader, cert, name, grade, lang, game, photo, ts }
+
+function newCurrent(cert){
+  const G = GRADERS[grader];
+  cur = { id: cert ? "c" + grader + cert : "h" + Date.now(), grader, cert: cert || "", name: "",
+          grade: G.loose ? "NM" : "10", lang: "", game: $("game").value, photo: "", ts: Date.now() };
+}
+
+async function setCert(cert, photo){
+  cert = String(cert || "").replace(/\D/g, "");
+  const prev = (await all("history")).find(h => h.cert && h.cert === cert && h.grader === grader);
+  if (prev) { cur = prev; cur.ts = Date.now(); if (photo) cur.photo = photo; }
+  else { newCurrent(cert); if (photo) cur.photo = photo; }
+  cur.saved = true;
+  fillForm(); await saveHist();
+  $("msg").innerHTML = cert ? `<div class="card mut">${esc(gLabel(grader))} #${esc(cert)} ${prev ? "(déjà scanné)" : ""} : ouvre la fiche officielle, puis tape le nom.</div>` : "";
+}
+function manualCert(){ const c = $("cert").value.replace(/\D/g, ""); if (c) setCert(c); }
+
+function newLoose(){
+  newCurrent(""); cur.saved = false; fillForm();
+  $("cands").innerHTML = ""; $("numIn").value = ""; $("nameIn").value = "";
+  recoStatus("Prends une photo de la carte : l'app lit son numéro et la retrouve.");
+  $("msg").innerHTML = '<div class="card mut">Prends la carte en photo, puis tape son nom et son état.</div>';
+  openCam();
+}
+
+function fillForm(){
+  const c = cur || { grader, cert:"", name:"", grade: GRADERS[grader].loose ? "NM" : "10", lang:"", game: $("game").value };
+  if (cur && cur.grader !== grader) { grader = cur.grader; applyGraderUI(); }
+  fillGrades(c.grader, c.grade);
+  $("cert").value = c.cert || "";
+  $("name").value = c.name || "";
+  $("lang").value = c.lang || "";
+  $("game").value = c.game ?? "Pokemon";
+  $("price").value = "";
+  const G = GRADERS[c.grader];
+  if (!G.loose && c.cert && c.cert.length >= 5) {
+    enable($("certLink"), G.lookup(c.cert));
+    $("certLink").textContent = "🔎 Fiche " + gLabel(c.grader) + " #" + c.cert;
+    $("certHint").textContent = G.direct ? "" : "Pas de lien direct pour " + gLabel(c.grader) + " : le numéro est copié, colle-le sur leur site si besoin.";
+  } else { disable($("certLink")); $("certLink").textContent = "🔎 Ouvrir la fiche officielle"; $("certHint").textContent = ""; }
+  renderPhoto(); updateLinks();
+  $("addZone").classList.toggle("hide", !cur);
+}
+
+function renderPhoto(){
+  const cam = `<button class="camBtn" onclick="openCam()">📸 ${cur && cur.photo ? "Changer" : "Photo"}</button>`;
+  $("photoWrap").innerHTML = (cur && cur.photo
+    ? `<img src="${cur.photo}" onclick="viewPhoto(cur.photo)">`
+    : '<div class="empty"><div>🃏</div>Pas encore de photo</div>') + cam;
+}
+function gradeClass(x){
+  if (isLoose(x.grader)) return "loose";
+  const n = parseFloat(x.grade); return n >= 10 ? "g10" : n >= 9 ? "g9" : n >= 8 ? "g8" : "";
+}
+function badge(x){ return `<span class="badge ${gradeClass(x)}">${esc(gradeText(x))}</span>`; }
+function renderSlab(){
+  const g = cur ? cur.grader : grader, loose = isLoose(g);
+  $("slabName").textContent = (cur && cur.name) || (cur ? "Carte à identifier" : "Aucune carte");
+  $("slabMeta").textContent = cur
+    ? (loose ? condName(cur.grade) + (cur.set ? " · " + cur.set : "") : "Cert #" + (cur.cert || "—")) + (cur.lang ? " · " + cur.lang : "")
+    : (loose ? "Appuie sur « Nouvelle carte loose »" : "Scanne une étiquette pour commencer");
+  $("slabGrader").textContent = loose ? "LOOSE" : gLabel(g).toUpperCase();
+  $("slabGrade").textContent = cur ? cur.grade : "–";
+}
+
+let editTimer;
+function onEdit(){
+  if (!cur) newCurrent(isLoose(grader) ? "" : $("cert").value.replace(/\D/g, ""));
+  cur.name = $("name").value.trim(); cur.grade = $("grade").value; cur.lang = $("lang").value; cur.game = $("game").value;
+  updateLinks(); updateRecoUI();
+  $("addZone").classList.remove("hide");
+  clearTimeout(editTimer); editTimer = setTimeout(saveHist, 600);
+}
+
+const GAME_WORD = { Pokemon:"Pokemon", OnePiece:"One Piece", Riftbound:"Riftbound", "":"" };
+function salesQuery(c){
+  const parts = [GAME_WORD[c.game] ?? "", String(c.name || "").replace(/([A-Za-zÀ-ÿ])-([A-Za-zÀ-ÿ])/g, "$1 $2"), c.lang];
+  if (isLoose(c.grader)) parts.push("-PSA -CGC -PCA -BGS -gradée -graded");
+  else parts.push(gLabel(c.grader) === "Collect Aura" ? "Collect Aura " + c.grade : c.grader + " " + c.grade);
+  return parts.filter(Boolean).join(" ");
+}
+function ebayUrl(c, dom){
+  return "https://www.ebay." + dom + "/sch/i.html?_nkw=" + encodeURIComponent(salesQuery(c)) + "&LH_Sold=1&LH_Complete=1&_sop=13";
+}
+function cmUrl(c){
+  if (c.game !== "Pokemon" && c.game !== "OnePiece") return "";
+  return "https://www.cardmarket.com/fr/" + c.game + "/Products/Search?searchString=" + encodeURIComponent(c.name);
+}
+function updateLinks(){
+  renderSlab();
+  if (!cur || !cur.name) { disable($("ebayFr")); disable($("ebayCom")); disable($("cmLink")); $("q").textContent = ""; return; }
+  enable($("ebayFr"), ebayUrl(cur, "fr")); enable($("ebayCom"), ebayUrl(cur, "com"));
+  const cm = cmUrl(cur); cm ? enable($("cmLink"), cm) : disable($("cmLink"));
+  $("q").textContent = "Recherche eBay : « " + salesQuery(cur) + " »";
+}
+$("certLink").addEventListener("click", () => {
+  if (cur && cur.cert && !GRADERS[cur.grader].direct && navigator.clipboard) navigator.clipboard.writeText(cur.cert).catch(() => {});
+});
+
+/* ---------- Reconnaissance (OCR Tesseract + base TCGdex) ---------- */
+let ocrWorker = null, setsCache = {};
+function recoStatus(html){ $("recoStatus").innerHTML = html; }
+function loadScript(src){
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("chargement impossible")); document.head.appendChild(s); });
+}
+async function getWorker(){
+  if (!window.Tesseract) await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+  if (!ocrWorker) ocrWorker = await Tesseract.createWorker("fra");
+  return ocrWorker;
+}
+function prep(img, sx, sy, sw, sh, outW){
+  const r = outW / sw, c = document.createElement("canvas");
+  c.width = Math.round(sw * r); c.height = Math.round(sh * r);
+  const x = c.getContext("2d");
+  x.filter = "grayscale(1) contrast(1.6)";
+  x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+function matchNum(text){
+  const re = /(\d{1,3})\s*[\/|]\s*(\d{2,3})/g; let m;
+  while ((m = re.exec(text))) {
+    const n = parseInt(m[1], 10), t = parseInt(m[2], 10);
+    if (n > 0 && t >= 10 && n <= t * 2) return { n, t };
+  }
+  return null;
+}
+const STOP = new Set(["base","niveau","pokemon","pokémon","evolution","évolution","stade","basic","stage","talent","dresseur","objet","supporter","trainer"]);
+function normTxt(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+function nameTokens(text){
+  return normTxt(text).replace(/[^a-z\s-]/g, " ").split(/\s+/).filter(w => w.length >= 3 && !STOP.has(w) && w !== "pv" && w !== "hp");
+}
+async function tcg(path){
+  const r = await fetch("/api/tcgdex/" + path);
+  if (!r.ok) throw new Error("TCGdex " + r.status);
+  return r.json();
+}
+async function getSets(lang){
+  if (!setsCache[lang]) {
+    const list = await tcg(lang + "/sets");
+    setsCache[lang] = Object.fromEntries(list.map(s => [s.id, s]));
+  }
+  return setsCache[lang];
+}
+
+const isOP = () => (cur ? cur.game : $("game").value) === "OnePiece";
+function updateRecoUI(){
+  const op = isOP();
+  $("numIn").placeholder = op ? "Code ex : OP05-119" : "N° ex : 199/165";
+  $("nameIn").placeholder = op ? "…ou un nom : Luffy" : "…ou un nom : Dracaufeu";
+  $("recoCard").classList.toggle("hide", !(isLoose(cur ? cur.grader : grader) && (aiOn || ["Pokemon", "OnePiece"].includes(cur ? cur.game : $("game").value))));
+  $("recoMode").innerHTML = aiOn ? '<span class="aiTag">✨ IA Claude</span>' : '<span class="mut">mode gratuit · Pokémon & One Piece</span>';
+  $("aiRetry").classList.toggle("hide", !(aiOn && lastImg));
+}
+
+async function recognizeCard(img){
+  $("cands").innerHTML = "";
+  updateRecoUI();
+  recoStatus('<span class="spin"></span>Lecture de la carte… <span class="mut">(la 1re fois, téléchargement du lecteur ~5 Mo)</span>');
+  try {
+    const w = await getWorker();
+    const W = img.naturalWidth, H = img.naturalHeight;
+    if (isOP()) {
+      await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- " });
+      let code = null;
+      for (const [x0, y0, ww, h] of [[0.5, 0.85, 0.5, 0.15], [0, 0.8, 1, 0.2], [0, 0, 1, 1]]) {
+        const { data } = await w.recognize(prep(img, W * x0, H * y0, W * ww, H * h, 1800));
+        code = matchOPCode(data.text); if (code) break;
+      }
+      await w.setParameters({ tessedit_char_whitelist: "" });
+      if (code) { $("numIn").value = code; await searchOPCode(code); }
+      else recoStatus("Je n'ai pas réussi à lire le code 😕 Tape-le (ex : OP05-119, en bas à droite de la carte) ou le nom.");
+      return;
+    }
+    await w.setParameters({ tessedit_char_whitelist: "0123456789/ " });
+    let num = null;
+    for (const [y0, h] of [[0.85, 0.15], [0.75, 0.25], [0, 1]]) {
+      const { data } = await w.recognize(prep(img, 0, H * y0, W, H * h, 1800));
+      num = matchNum(data.text); if (num) break;
+    }
+    await w.setParameters({ tessedit_char_whitelist: "" });
+    const { data: top } = await w.recognize(prep(img, 0, 0, W, H * 0.15, 1600));
+    const toks = nameTokens(top.text);
+    if (num) { $("numIn").value = num.n + "/" + num.t; await searchByNumber(num, toks); }
+    else if (toks.length) { $("nameIn").value = toks[0]; await searchByName(toks[0], toks); }
+    else recoStatus("Je n'ai pas réussi à lire la carte 😕 Tape le numéro (ex : 199/165) ou le nom ci-dessous.");
+  } catch (e) {
+    recoStatus('<span class="err">Reconnaissance impossible : ' + esc(e.message) + '</span> Tape le numéro ou le nom ci-dessous.');
+  } finally { }
+}
+
+function scoreName(name, toks){ const n = normTxt(name); return toks.reduce((s, t) => s + (n.includes(t) ? 2 : (n.includes(t.slice(0, 4)) ? 1 : 0)), 0); }
+
+/* --- Pokémon (TCGdex) --- */
+function pkCand(c, lang, s){
+  const official = (s.cardCount || {}).official;
+  return { name: c.name, setName: s.name || c.id, lang,
+           numTxt: c.localId + (official ? "/" + String(official).padStart(String(c.localId).length, "0") : ""),
+           img: c.image ? c.image + "/low.webp" : "" };
+}
+async function searchByNumber(num, toks = []){
+  recoStatus('<span class="spin"></span>Recherche de la carte n° ' + num.n + "/" + num.t + "…");
+  const ids = [...new Set([String(num.n), String(num.n).padStart(3, "0"), String(num.n).padStart(2, "0")])];
+  let found = [];
+  for (const lang of ["fr", "en"]) {
+    let cards = [];
+    try { cards = await tcg(lang + "/cards?localId=" + encodeURIComponent("eq:" + ids.join("|"))); } catch (e) {}
+    if (!cards.length) continue;
+    const sets = await getSets(lang);
+    found = cards.map(c => {
+      const sid = c.id.slice(0, c.id.length - c.localId.length - 1), s = sets[sid] || {}, cc = s.cardCount || {};
+      return { ...pkCand(c, lang, s), match: cc.official === num.t || cc.total === num.t };
+    });
+    if (found.some(c => c.match)) found = found.filter(c => c.match);
+    break;
+  }
+  showCands(found, toks, `n° ${num.n}/${num.t}`);
+}
+async function searchByName(name, toks){
+  if (isOP()) return searchOPName(name);
+  recoStatus('<span class="spin"></span>Recherche « ' + esc(name) + " »…");
+  let cards = [];
+  try { cards = await tcg("fr/cards?name=" + encodeURIComponent(name)); } catch (e) {}
+  const sets = cards.length ? await getSets("fr") : {};
+  const found = cards.slice(-60).reverse().map(c => {
+    const sid = c.id.slice(0, c.id.length - c.localId.length - 1);
+    return pkCand(c, "fr", sets[sid] || {});
+  });
+  showCands(found, toks || nameTokens(name), "« " + name + " »");
+}
+
+/* --- One Piece (optcgapi.com) --- */
+function matchOPCode(text){
+  const t = String(text).toUpperCase().replace(/[–—_]/g, "-");
+  const fix = s => s.replace(/[OQD]/g, "0").replace(/[IL|]/g, "1").replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2");
+  let m = t.match(/\b(OP|0P|ST|5T|EB|E8|PRB|PR8)\s*-?\s*([0-9OQDILSBZ]{2})\s*-\s*([0-9OQDILSBZ]{3})\b/);
+  if (m) {
+    const pre = { "0P": "OP", "5T": "ST", "E8": "EB", "PR8": "PRB" }[m[1]] || m[1];
+    return pre + fix(m[2]) + "-" + fix(m[3]);
+  }
+  m = t.match(/\bP\s*-\s*([0-9OQDILSBZ]{3})\b/);
+  return m ? "P-" + fix(m[1]) : null;
+}
+const pick = (o, keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== "") return o[k]; return ""; };
+function opCand(c, fallbackCode){
+  const code = String(pick(c, ["card_set_id", "card_id", "id", "code"]) || fallbackCode).toUpperCase();
+  const img = pick(c, ["card_image", "image_url", "image"]) || ("https://en.onepiece-cardgame.com/images/cardlist/card/" + code + ".png");
+  const variant = String(pick(c, ["card_image_id"]) || "");
+  return { name: pick(c, ["card_name", "name"]) || code, setName: pick(c, ["set_name", "set"]) || code.split("-")[0],
+           rarity: pick(c, ["rarity"]), numTxt: code, img, lang: "", alt: /_p\d|parallel|alt/i.test(variant + " " + pick(c, ["card_name"])) };
+}
+async function opFetch(path){
+  const r = await fetch("/api/optcg/" + path);
+  if (!r.ok) throw new Error("optcgapi " + r.status);
+  const d = await r.json();
+  return Array.isArray(d) ? d : (d && typeof d === "object" && !d.error ? [d] : []);
+}
+async function searchOPCode(code){
+  code = code.toUpperCase().trim();
+  recoStatus('<span class="spin"></span>Recherche de ' + esc(code) + "…");
+  const order = code.startsWith("ST") ? ["decks", "sets", "promos"] : code.startsWith("P-") ? ["promos", "sets", "decks"] : ["sets", "decks", "promos"];
+  let found = [];
+  for (const kind of order) {
+    try { found = (await opFetch(kind + "/card/" + encodeURIComponent(code) + "/")).map(c => opCand(c, code)); } catch (e) {}
+    if (found.length) break;
+  }
+  showCands(found, [], code);
+}
+async function searchOPName(name){
+  recoStatus('<span class="spin"></span>Recherche « ' + esc(name) + " »… <span class=\"mut\">(1re fois : chargement de la base)</span>");
+  let all = [];
+  for (const p of ["allSetCards/", "allSTCards/"]) { try { all = all.concat(await opFetch(p)); } catch (e) {} }
+  const toks = nameTokens(name);
+  const found = all.map(c => opCand(c, "")).filter(c => scoreName(c.name, toks) >= 2 * toks.length);
+  showCands(found.slice(0, 60), toks, "« " + name + " »");
+}
+
+function manualNum(){
+  if (isOP()) { const c = matchOPCode($("numIn").value); if (!c) { toast("Format : OP05-119"); return; } return searchOPCode(c); }
+  const m = matchNum($("numIn").value);
+  if (!m) { toast("Format : 199/165"); return; }
+  searchByNumber(m, nameTokens($("nameIn").value));
+}
+function manualName(){ const n = $("nameIn").value.trim(); if (n) searchByName(n, nameTokens(n)); }
+
+let candList = [];
+function showCands(list, toks, label){
+  candList = list.map(c => ({ ...c, score: scoreName(c.name, toks) })).sort((a, b) => b.score - a.score).slice(0, 18);
+  if (!candList.length) { $("cands").innerHTML = ""; recoStatus("Aucune carte trouvée pour " + esc(label) + ". Vérifie le numéro ou essaie avec le nom."); return; }
+  recoStatus(candList.length === 1 ? "Carte trouvée 👇 Touche-la pour remplir." : candList.length + " cartes possibles pour " + esc(label) + " : touche la bonne 👇");
+  $("cands").innerHTML = candList.map((c, i) => `
+    <div class="cand ${i === 0 && (c.score > 0 || candList.length === 1) ? "best" : ""}" onclick="pickCand(${i})">
+      ${c.img ? `<img loading="lazy" src="${esc(c.img)}" onerror="this.style.visibility='hidden'">` : '<div class="thumb" style="width:100%;height:auto;aspect-ratio:63/88">🃏</div>'}
+      <div class="cn">${esc(c.name)}</div>
+      <div class="cs">${esc(c.setName)} · ${esc(c.numTxt)}${c.rarity ? " · " + esc(c.rarity) : ""}</div>
+    </div>`).join("");
+}
+function pickCand(i){
+  const c = candList[i]; if (!c) return;
+  if (!cur) newCurrent("");
+  const base = String(c.name).replace(/\s*\((parallel|alternate art|alt art)\)\s*/i, " ").trim();
+  $("name").value = base + " " + c.numTxt + (c.alt ? " Parallel" : "");
+  cur.set = c.setName;
+  if (!$("lang").value && c.lang === "fr") $("lang").value = "FR";
+  onEdit(); saveHist();
+  $("cands").innerHTML = "";
+  recoStatus("✅ " + esc(c.name) + " · " + esc(c.setName) + " · " + esc(c.numTxt));
+  toast("Carte remplie ✅");
+}
+
+/* ---------- IA Claude ---------- */
+let aiOn = false, lastImg = null, aiBusy = false;
+async function loadConfig(){
+  try { aiOn = !!(await (await fetch("/api/config")).json()).ai; } catch (e) { aiOn = false; }
+  $("aiState").innerHTML = aiOn ? "✅ Activée : les cartes loose sont reconnues par l'IA (quelques centimes pour des centaines de cartes)."
+                                : "Non configurée. Colle ta clé API pour une reconnaissance bien plus fiable (toutes les cartes, même holo/full art).";
+  $("keyDel").classList.toggle("hide", !aiOn);
+  updateRecoUI();
+}
+async function saveKey(remove){
+  const key = remove ? "" : $("keyIn").value.trim();
+  if (!remove && !key) return;
+  try {
+    const r = await fetch("/api/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+    const d = await r.json();
+    if (!r.ok) { toast(d.error || "Erreur"); return; }
+    $("keyIn").value = ""; toast(remove ? "Clé retirée" : "Clé enregistrée ✅");
+  } catch (e) { toast("Serveur injoignable"); }
+  loadConfig();
+}
+function toDataURL(img, max = 1568, q = 0.9){
+  const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * r); c.height = Math.round(img.naturalHeight * r);
+  const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q);
+}
+const GAME_MAP = { Pokemon: "Pokemon", OnePiece: "OnePiece", Riftbound: "Riftbound", Other: "" };
+async function identifyAI(img){
+  if (aiBusy) return; aiBusy = true;
+  $("cands").innerHTML = ""; updateRecoUI();
+  recoStatus('<span class="spin"></span>L\'IA analyse la carte…');
+  try {
+    const r = await fetch("/api/identify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: toDataURL(img) }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("Erreur " + r.status));
+    if (!cur) newCurrent("");
+    const game = GAME_MAP[d.game] ?? "";
+    $("game").value = game;
+    if (["FR", "EN", "JP"].includes(d.language)) $("lang").value = d.language;
+    const variant = d.variant && !/^(none|normal|aucun)$/i.test(d.variant) ? " " + d.variant : "";
+    const name = [d.name, d.number].filter(Boolean).join(" ") + variant;
+    $("name").value = name.trim();
+    cur.set = d.set || "";
+    $("numIn").value = d.number || "";
+    onEdit(); await saveHist();
+    const conf = typeof d.confidence === "number" ? d.confidence : 1;
+    recoStatus("✅ " + esc(name) + (d.set ? " · " + esc(d.set) : "") + (d.rarity ? " · " + esc(d.rarity) : "") +
+      (conf < 0.6 ? '<br><span class="err">⚠️ Pas sûr à 100 % : vérifie le nom.</span>' : "") +
+      '<br><span class="mut">Corrige si besoin dans « Nom de la carte ».</span>');
+    toast("Carte reconnue ✨");
+  } catch (e) {
+    recoStatus('<span class="err">IA : ' + esc(e.message) + '</span>');
+    if (["Pokemon", "OnePiece"].includes(cur && cur.game) && lastImg) { recognizeCard(lastImg); }
+  } finally { aiBusy = false; updateRecoUI(); }
+}
+
+/* ---------- Photos ---------- */
+function shrink(source, w, h, max = 1100, q = 0.86){
+  const r = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * r); c.height = Math.round(h * r);
+  const x = c.getContext("2d");
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+  x.drawImage(source, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q);
+}
+/* caméra intégrée (évite qu'Android recharge la page en ouvrant l'appareil photo) */
+let camStream = null;
+async function openCam(){
+  if (scanning) stopScan();
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: {
+      facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } } });
+  } catch (e) {
+    toast("Caméra indisponible : choisis une photo");
+    $("photoInput").click(); return;
+  }
+  const v = $("camVideo"); v.srcObject = camStream;
+  $("camBox").classList.remove("hide"); await v.play();
+  $("camBox").scrollIntoView({ behavior: "smooth", block: "center" });
+  const track = camStream.getVideoTracks()[0];
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  try { if ((caps.focusMode || []).includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
+  $("torchBtn").classList.toggle("hide", !caps.torch); $("torchBtn").classList.remove("on");
+}
+let torchOn = false;
+async function toggleTorch(){
+  const track = camStream && camStream.getVideoTracks()[0]; if (!track) return;
+  torchOn = !torchOn;
+  try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); $("torchBtn").classList.toggle("on", torchOn); }
+  catch (e) { torchOn = false; toast("Flash indisponible"); }
+}
+$("camVideo").addEventListener("click", async () => {      // touche = mise au point
+  const track = camStream && camStream.getVideoTracks()[0]; if (!track) return;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  try {
+    if ((caps.focusMode || []).includes("single-shot")) {
+      await track.applyConstraints({ advanced: [{ focusMode: "single-shot" }] });
+      $("camHint").textContent = "Mise au point…";
+      setTimeout(async () => {
+        try { if ((caps.focusMode || []).includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
+        $("camHint").textContent = "Cadre la carte entière, sans reflet · touche l'écran pour la mise au point";
+      }, 1200);
+    }
+  } catch (e) {}
+});
+function closeCam(){
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; torchOn = false; $("camBox").classList.add("hide");
+}
+function frameRect(){
+  // zone du cadre, en fraction de l'image vidéo (prend en compte le recadrage "cover" de l'aperçu) + marge
+  const v = $("camVideo"), vr = v.getBoundingClientRect(), fr = document.querySelector("#camBox .frame").getBoundingClientRect();
+  const vw = v.videoWidth, vh = v.videoHeight, sc = Math.max(vr.width / vw, vr.height / vh);
+  const ox = (vr.width - vw * sc) / 2, oy = (vr.height - vh * sc) / 2, m = 0.07;
+  let x0 = (fr.left - vr.left - ox) / sc / vw, y0 = (fr.top - vr.top - oy) / sc / vh;
+  let x1 = (fr.right - vr.left - ox) / sc / vw, y1 = (fr.bottom - vr.top - oy) / sc / vh;
+  const dx = (x1 - x0) * m, dy = (y1 - y0) * m;
+  return { x0: Math.max(0, x0 - dx), y0: Math.max(0, y0 - dy), x1: Math.min(1, x1 + dx), y1: Math.min(1, y1 + dy) };
+}
+function cropFrac(src, w, h, r){
+  const sx = r.x0 * w, sy = r.y0 * h, sw = (r.x1 - r.x0) * w, sh = (r.y1 - r.y0) * h;
+  const c = document.createElement("canvas"); c.width = Math.round(sw); c.height = Math.round(sh);
+  const x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+  x.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+function rotate90(bmp){
+  const c = document.createElement("canvas"); c.width = bmp.height; c.height = bmp.width;
+  const x = c.getContext("2d"); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(bmp, 0, 0);
+  return c;
+}
+let capturing = false;
+async function captureCam(){
+  const v = $("camVideo"); if (!v.videoWidth || capturing) return;
+  capturing = true; $("camHint").textContent = "📸 Capture en haute qualité… ne bouge pas";
+  const vw = v.videoWidth, vh = v.videoHeight, r = frameRect();
+  const preview = cropFrac(v, vw, vh, r);          // secours immédiat
+  let canvas = null;
+  try {
+    if ("ImageCapture" in window) {
+      const ic = new ImageCapture(camStream.getVideoTracks()[0]);
+      let opts = {};
+      try { const pc = await ic.getPhotoCapabilities(); if (pc.imageWidth) opts.imageWidth = pc.imageWidth.max; if (torchOn) opts.fillLightMode = "flash"; } catch (e) {}
+      const blob = await Promise.race([ic.takePhoto(opts), new Promise((_, rj) => setTimeout(() => rj(new Error("timeout")), 7000))]);
+      let src = await createImageBitmap(blob, { imageOrientation: "from-image" });
+      let w = src.width, h = src.height;
+      if ((w > h) !== (vw > vh)) { src = rotate90(src); w = src.width; h = src.height; }   // capteur tourné
+      if (Math.abs(w / h - vw / vh) < 0.04 && w > vw) canvas = cropFrac(src, w, h, r);    // même cadrage, plus de pixels
+    }
+  } catch (e) {}
+  if (!canvas) canvas = preview;
+  closeCam(); capturing = false;
+  if (navigator.vibrate) navigator.vibrate(60);
+  const img = new Image();
+  img.onload = () => handleImage(img);
+  img.src = canvas.toDataURL("image/jpeg", 0.95);
+}
+function viewPhoto(src){ if (!src) return; $("viewerImg").src = src; $("viewer").classList.remove("hide"); }
+function photoFromFile(input){
+  const f = input.files && input.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => handleImage(img);
+  img.onerror = () => toast("Image illisible");
+  img.src = URL.createObjectURL(f);
+  input.value = "";
+}
+function handleImage(img){
+  (async () => {
+    if (!cur) newCurrent(isLoose(grader) ? "" : $("cert").value.replace(/\D/g, ""));
+    cur.photo = shrink(img, img.naturalWidth, img.naturalHeight);
+    renderPhoto(); await saveHist();
+    $("addZone").classList.remove("hide");
+    toast("Photo enregistrée");
+    lastImg = img;
+    if (isLoose(cur.grader) && aiOn) identifyAI(img);
+    else if (isLoose(cur.grader) && ["Pokemon", "OnePiece", undefined].includes(cur.game)) recognizeCard(img);
+  })().catch(e => toast("Erreur photo : " + e.message));
+}
+
+/* ---------- Scan ---------- */
+let stream = null, scanning = false;
+async function toggleScan(){
+  if (scanning) return stopScan();
+  if (!("BarcodeDetector" in window)) { $("msg").innerHTML = '<div class="card err">Scan non supporté ici : utilise Chrome, ou tape le numéro.</div>'; return; }
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } }); }
+  catch (e) { $("msg").innerHTML = '<div class="card err">Accès caméra refusé : ' + esc(e.message) + '</div>'; return; }
+  const v = $("video"); v.srcObject = stream; v.style.display = "block"; await v.play();
+  scanning = true; $("scanBtn").textContent = "✖ Arrêter le scan";
+  const det = new BarcodeDetector();
+  const loop = async () => {
+    if (!scanning) return;
+    try {
+      for (const c of await det.detect(v)) {
+        let raw = c.rawValue || "";
+        const m = raw.match(/(\d{6,})\D*$/);               // QR code avec URL : on garde le dernier long nombre
+        const d = m ? m[1] : raw.replace(/\D/g, "");
+        if (d.length >= 6) {
+          const snap = v.videoWidth ? shrink(v, v.videoWidth, v.videoHeight) : "";
+          stopScan(); if (navigator.vibrate) navigator.vibrate(80);
+          await setCert(d, snap); return;
+        }
+      }
+    } catch (e) {}
+    requestAnimationFrame(loop);
+  };
+  loop();
+}
+function stopScan(){
+  scanning = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $("video").style.display = "none";
+  $("scanBtn").textContent = "📷 Scanner l'étiquette";
+}
+
+/* ---------- Historique ---------- */
+async function saveHist(){
+  if (!cur || (!cur.cert && !cur.name && !cur.photo)) return;
+  cur.saved = true;
+  const { saved, ...rec } = cur;
+  await put("history", rec);
+  const h = (await all("history")).sort((a, b) => b.ts - a.ts);
+  for (const old of h.slice(60)) await del("history", old.id);
+  renderHist();
+}
+function thumb(x){ return x.photo ? `<img class="thumb" src="${x.photo}">` : '<div class="thumb">🃏</div>'; }
+function ownedKey(x){ return x.cert ? x.grader + ":" + x.cert : ""; }
+async function renderHist(){
+  const h = (await all("history")).sort((a, b) => b.ts - a.ts);
+  const owned = new Set((await all("vault")).map(ownedKey).filter(Boolean));
+  $("hist").innerHTML = h.length ? h.map(x => `
+    <div class="item">
+      ${thumb(x)}
+      <div class="info" onclick="openHist('${esc(x.id)}')">
+        <div class="t">${esc(x.name || "(sans nom)")}</div>
+        <div class="m">${badge(x)} ${x.lang ? esc(x.lang) + " ·" : ""} ${x.cert ? "#" + esc(x.cert) : ""} ${owned.has(ownedKey(x)) ? '<span class="own">● Vault</span>' : ""}</div>
+      </div>
+      <button class="del" onclick="delHist('${esc(x.id)}')">✕</button>
+    </div>`).join("") : '<div class="mut" style="padding:10px 0">Tes scans apparaîtront ici</div>';
+}
+async function openHist(id){
+  const x = (await all("history")).find(h => h.id === id); if (!x) return;
+  cur = x; cur.saved = true; fillForm(); $("msg").innerHTML = ""; window.scrollTo(0, 0);
+}
+async function delHist(id){ await del("history", id); renderHist(); }
+async function clearHist(){ if (confirm("Vider tout l'historique ? (le Vault n'est pas touché)")) { await clearStore("history"); renderHist(); } }
+
+/* ---------- Vault ---------- */
+let vFilter = "Tous";
+async function addToVault(){
+  if (!cur) return;
+  onEdit();
+  if (!cur.name && !cur.cert) { toast("Ajoute au moins le nom de la carte"); return; }
+  const vault = await all("vault");
+  if (cur.cert && vault.some(v => ownedKey(v) === ownedKey(cur))) { toast("Déjà dans ton Vault ✅"); return; }
+  const price = parseFloat(($("price").value || "").replace(",", "."));
+  await put("vault", {
+    id: "v" + Date.now(), grader: cur.grader, cert: cur.cert, name: cur.name, grade: cur.grade, lang: cur.lang, game: cur.game, set: cur.set || "",
+    photo: cur.photo, price: isNaN(price) ? null : price, added: Date.now()
+  });
+  await saveHist();
+  $("price").value = "";
+  toast("Ajouté au Vault ✅");
+  renderVault(); renderHist();
+}
+function setVFilter(f){ vFilter = f; renderVault(); }
+async function renderVault(){
+  const q = ($("vSearch").value || "").toLowerCase();
+  const v = (await all("vault")).sort((a, b) => b.added - a.added);
+  $("vCount").textContent = v.length;
+  const total = v.reduce((s, x) => s + (x.price || 0), 0);
+  $("vTotal").textContent = total.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " €";
+  const present = Object.keys(GRADERS).filter(g => v.some(x => x.grader === g));
+  if (vFilter !== "Tous" && !present.includes(vFilter)) vFilter = "Tous";
+  $("vaultChips").innerHTML = present.length > 1 ? ["Tous", ...present].map(g =>
+    `<button class="chip ${g === vFilter ? "on" : ""}" style="--gc:${g === "Tous" ? "var(--red)" : GRADERS[g].color}" onclick="setVFilter('${g}')">${esc(g === "Tous" ? "Tous" : gLabel(g))} <span style="opacity:.6">${g === "Tous" ? v.length : v.filter(x => x.grader === g).length}</span></button>`).join("") : "";
+  const shown = v.filter(x => (vFilter === "Tous" || x.grader === vFilter) &&
+    (!q || (x.name + " " + x.cert + " " + x.lang + " " + (x.set || "") + " " + gLabel(x.grader)).toLowerCase().includes(q)));
+  $("vault").innerHTML = shown.length ? shown.map(x => `
+    <div class="vcard">
+      ${x.photo ? `<img class="pic" src="${x.photo}" onclick="viewPhoto(this.src)">` : '<div class="pic">🃏</div>'}
+      ${badge(x)}
+      <div class="b">
+        <div class="t">${esc(x.name || "(sans nom)")}</div>
+        <div class="m">${isLoose(x.grader) ? (x.set ? esc(x.set) : "Loose") + " · " + esc(condName(x.grade)) : (x.cert ? "#" + esc(x.cert) : esc(gLabel(x.grader)))}${x.lang ? " · " + esc(x.lang) : ""}</div>
+        <input inputmode="decimal" placeholder="Prix payé €" value="${x.price ?? ""}" onchange="setPrice('${esc(x.id)}', this.value)">
+        <div class="acts">
+          <button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>
+          <button class="sq" onclick="delVault('${esc(x.id)}')">🗑</button>
+        </div>
+      </div>
+    </div>`).join("") : (v.length ? '<div class="emptyV">Aucun résultat</div>'
+      : '<div class="emptyV"><div>🗃</div>Ton Vault est vide.<br>Scanne une carte puis appuie sur « ＋ Ajouter ».</div>');
+  updatePill(v.length);
+}
+function updatePill(n){ $("vaultPill").textContent = "🗃 " + n + (n > 1 ? " cartes" : " carte"); }
+async function setPrice(id, val){
+  const x = (await all("vault")).find(v => v.id === id); if (!x) return;
+  const p = parseFloat(String(val).replace(",", "."));
+  x.price = isNaN(p) ? null : p; await put("vault", x); renderVault();
+}
+async function openVault(id){
+  const x = (await all("vault")).find(v => v.id === id); if (!x) return;
+  cur = { id: x.cert ? "c" + x.grader + x.cert : "h" + Date.now(), grader: x.grader, cert: x.cert, name: x.name, grade: x.grade,
+          lang: x.lang, game: x.game, set: x.set || "", photo: x.photo, ts: Date.now(), saved: true };
+  tab("Scan"); fillForm(); $("msg").innerHTML = ""; window.scrollTo(0, 0);
+}
+async function delVault(id){
+  if (!confirm("Retirer cette carte du Vault ?")) return;
+  await del("vault", id); renderVault(); renderHist();
+}
+
+/* ---------- Sauvegarde ---------- */
+async function exportData(){
+  const data = { app: "cardScan", version: 5, date: new Date().toISOString(), vault: await all("vault"), history: await all("history") };
+  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "card_vault_" + new Date().toISOString().slice(0, 10) + ".json";
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function importData(input){
+  const f = input.files && input.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = async () => {
+    try {
+      const d = JSON.parse(r.result);
+      for (const x of d.vault || []) await put("vault", norm(x));
+      for (const x of d.history || []) await put("history", norm(x));
+      toast("Sauvegarde importée ✅"); renderVault(); renderHist();
+    } catch (e) { toast("Fichier invalide"); }
+  };
+  r.readAsText(f); input.value = "";
+}
+
+/* ---------- Onglets ---------- */
+function tab(t){
+  for (const n of ["Scan", "Vault"]) {
+    $("tab" + n).classList.toggle("hide", n !== t);
+    $("nav" + n).classList.toggle("on", n === t);
+  }
+  if (t === "Vault") renderVault();
+  if (scanning && t !== "Scan") stopScan();
+  if (camStream && t !== "Scan") closeCam();
+}
+
+$("cert").addEventListener("keydown", e => { if (e.key === "Enter") manualCert(); });
+
+(async () => {
+  fillGrades(grader); applyGraderUI();
+  try { db = await openDB(); }
+  catch (e) { $("msg").innerHTML = '<div class="card err">Stockage indisponible : ' + esc(e.message) + '</div>'; return; }
+  try {
+    const old = JSON.parse(localStorage.getItem("psaHist2") || "[]");
+    for (const [i, x] of old.entries()) await put("history", { id: x.cert ? "c" + x.cert : "h" + i, grader:"PSA", cert: x.cert || "", name: x.name || "", grade: x.grade || "10", lang: x.lang || "", game:"Pokemon", photo: "", ts: Date.now() - i });
+    if (old.length) localStorage.removeItem("psaHist2");
+  } catch (e) {}
+  fillForm(); renderHist();
+  updatePill((await all("vault")).length);
+  loadConfig();
+})();

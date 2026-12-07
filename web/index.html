@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card Scan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body><main>
+
+<!-- ====================== SCANNER ====================== -->
+<section id="tabScan">
+  <header>
+    <div><div class="logo">Card<span>·</span>Scan</div><div class="sub">Pop, ventes & collection</div></div>
+    <div class="pill" id="vaultPill">🗃 0 carte</div>
+  </header>
+
+  <div class="chips" id="graderChips"></div>
+
+  <div id="slabInput">
+    <div class="search">
+      <input id="cert" inputmode="numeric" placeholder="N° de certificat">
+      <button class="primary" onclick="manualCert()">OK</button>
+    </div>
+    <button id="scanBtn" class="primary full" onclick="toggleScan()">📷 Scanner l'étiquette</button>
+  </div>
+  <div id="looseInput" class="hide">
+    <button class="primary full newLoose" style="padding:18px;font-size:17px;border-radius:16px" onclick="newLoose()">📸 Nouvelle carte loose</button>
+  </div>
+  <video id="video" playsinline muted></video>
+  <div id="camBox" class="hide">
+    <div class="camWrap">
+      <video id="camVideo" playsinline muted></video>
+      <div class="frame"></div>
+      <div class="camHint" id="camHint">Cadre la carte entière, sans reflet · touche l'écran pour la mise au point</div>
+      <button id="torchBtn" class="torch hide" onclick="toggleTorch()">🔦</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="ghost" style="flex:none" onclick="closeCam()">✕</button>
+      <button class="primary" onclick="captureCam()">📸 Capturer</button>
+      <button style="flex:none" onclick="closeCam(); $('photoInput').click()">🖼 Galerie</button>
+    </div>
+  </div>
+  <div id="msg"></div>
+
+  <div class="slab" id="slab">
+    <div class="label" id="slabLabel">
+      <div class="l">
+        <div class="nm" id="slabName">Aucune carte</div>
+        <div class="meta" id="slabMeta">Scanne une étiquette pour commencer</div>
+      </div>
+      <div class="g"><small id="slabGrader">PSA</small><b id="slabGrade">–</b></div>
+    </div>
+    <div class="window" id="photoWrap"></div>
+  </div>
+  <input id="photoInput" type="file" accept="image/*" class="hide" onchange="photoFromFile(this)">
+
+  <div class="card hide" id="recoCard">
+    <div class="sectionT">🤖 Reconnaissance <span id="recoMode" style="font-weight:400;font-size:12px;margin-left:auto"></span></div>
+    <div id="recoStatus" class="mut" style="margin-top:6px">Prends une photo de la carte : l'app la reconnaît.</div>
+    <button id="aiRetry" class="hide full" style="margin-top:10px" onclick="lastImg && identifyAI(lastImg)">🔄 Relancer l'IA sur cette photo</button>
+    <div class="row" style="margin-top:10px">
+      <input id="numIn" inputmode="text" placeholder="N° ex : 199/165">
+      <button class="primary" style="flex:none" onclick="manualNum()">Chercher</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="nameIn" placeholder="…ou un nom : Dracaufeu">
+      <button style="flex:none" onclick="manualName()">Nom</button>
+    </div>
+    <div id="cands" class="cands"></div>
+  </div>
+
+  <div class="card" id="certCard">
+    <div class="sectionT"><span class="n">1</span> Certificat & population</div>
+    <div class="links">
+      <a id="certLink" class="btn off" target="_blank">🔎 Ouvrir la fiche officielle</a>
+    </div>
+    <div id="certHint" class="q"></div>
+  </div>
+
+  <div class="card">
+    <div class="sectionT"><span class="n" id="salesN">2</span> Ventes & prix</div>
+    <label for="name">Nom de la carte</label>
+    <input id="name" placeholder="ex : Dracaufeu 4/102 Base Set" oninput="onEdit()">
+    <div class="row">
+      <div><label for="grade" id="gradeLbl">Note</label><select id="grade" onchange="onEdit()"></select></div>
+      <div><label for="lang">Langue</label>
+        <select id="lang" onchange="onEdit()"><option value="">—</option><option>FR</option><option>EN</option><option>JP</option></select>
+      </div>
+    </div>
+    <label for="game">Jeu</label>
+    <select id="game" onchange="onEdit()">
+      <option value="Pokemon">Pokémon</option><option value="OnePiece">One Piece</option>
+      <option value="Riftbound">Riftbound</option><option value="">Autre</option>
+    </select>
+    <div class="links three" id="salesLinks">
+      <a id="ebayFr" class="btn primary off" target="_blank">eBay.fr</a>
+      <a id="ebayCom" class="btn blue off" target="_blank">eBay.com</a>
+      <a id="cmLink" class="btn cm off" target="_blank">Cardmarket</a>
+    </div>
+    <div id="q" class="q"></div>
+
+    <div id="addZone" class="hide">
+      <label for="price">Prix d'achat (optionnel)</label>
+      <input id="price" inputmode="decimal" placeholder="€">
+      <button id="addBtn" class="ok full" onclick="addToVault()">＋ Ajouter au Vault</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="head">
+      <div class="title">Historique</div>
+      <button class="ghost tiny" onclick="clearHist()">Vider</button>
+    </div>
+    <div id="hist"></div>
+  </div>
+</section>
+
+<!-- ====================== VAULT ====================== -->
+<section id="tabVault" class="hide">
+  <header>
+    <div><div class="logo">Mon <span>Vault</span></div><div class="sub">Ta collection</div></div>
+  </header>
+  <div class="stats">
+    <div class="stat"><span>Cartes</span><b id="vCount">0</b></div>
+    <div class="stat gold"><span>Total payé</span><b id="vTotal">0 €</b></div>
+  </div>
+  <div class="search" style="margin-top:12px"><input id="vSearch" placeholder="🔍 Rechercher une carte…" oninput="renderVault()"></div>
+  <div class="chips" id="vaultChips" style="margin-top:12px;margin-bottom:0"></div>
+  <div id="vault" class="grid" style="margin-top:6px"></div>
+  <div class="card">
+    <div class="title">⚙️ IA Claude</div>
+    <div class="mut" id="aiState">Vérification…</div>
+    <div class="row" style="margin-top:10px">
+      <input id="keyIn" type="password" autocomplete="off" placeholder="Clé API (sk-ant-…)">
+      <button class="primary" style="flex:none" onclick="saveKey()">OK</button>
+    </div>
+    <button id="keyDel" class="ghost tiny hide" style="margin-top:8px" onclick="saveKey(true)">Retirer la clé</button>
+  </div>
+  <div class="card">
+    <div class="title">Sauvegarde</div>
+    <div class="mut">Tes données sont dans Chrome : exporte de temps en temps.</div>
+    <div class="links two">
+      <button onclick="exportData()">⬇ Exporter</button>
+      <button onclick="$('importInput').click()">⬆ Importer</button>
+    </div>
+    <input id="importInput" type="file" accept="application/json,.json" class="hide" onchange="importData(this)">
+  </div>
+</section>
+
+</main>
+<nav>
+  <button id="navScan" class="on" onclick="tab('Scan')">📷 Scanner</button>
+  <button id="navVault" onclick="tab('Vault')">🗃 Vault</button>
+</nav>
+<div id="toast" class="toast"></div>
+<div id="viewer" class="hide" onclick="this.classList.add('hide')"><img id="viewerImg"></div>
+
+<script src="app.js"></script>
+</body></html>
