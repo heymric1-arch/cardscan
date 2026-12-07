@@ -174,3 +174,16 @@
   .cand .cs { font-size:10px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--mut); border-top-color:transparent; border-radius:50%; animation:sp 0.8s linear infinite; vertical-align:-2px; margin-right:6px; }
   @keyframes sp { to { transform:rotate(360deg); } }
+
+/* v12 : prix */
+.cand .cp { font-size:12px; font-weight:700; color:var(--ok); margin-top:2px; min-height:15px; }
+.valueBox { margin-top:12px; padding:12px 14px; border-radius:12px; background:rgba(32,192,138,.08); border:1px solid rgba(32,192,138,.25); font-size:14px; }
+.valueBox b { color:var(--ok); font-size:16px; }
+.vcard .val { font-family:"Space Grotesk",sans-serif; font-weight:700; font-size:17px; margin-top:6px; }
+.vcard .val.mut { font-family:Inter,sans-serif; font-weight:400; font-size:12px; }
+.pos { color:var(--ok); } .neg { color:#ff6b6b; }
+.val .pos, .val .neg { font-size:12px; font-weight:600; }
+.stat b.pos { color:var(--ok); } .stat b.neg { color:#ff6b6b; }
+.stat b { font-size:24px; }
+.mini { display:block; font-size:10px; letter-spacing:.3px; text-transform:uppercase; color:var(--mut); margin:8px 0 2px; font-weight:600; }
+.vcard select.kind { font-size:13px; padding:7px 8px; margin-top:6px; border-radius:10px; }

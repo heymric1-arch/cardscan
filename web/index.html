@@ -100,6 +100,7 @@
       <a id="cmLink" class="btn cm off" target="_blank">Cardmarket</a>
     </div>
     <div id="q" class="q"></div>
+    <div id="valueBox" class="valueBox hide"></div>
 
     <div id="addZone" class="hide">
       <label for="price">Prix d'achat (optionnel)</label>
@@ -123,10 +124,16 @@
     <div><div class="logo">Mon <span>Vault</span></div><div class="sub">Ta collection</div></div>
   </header>
   <div class="stats">
+    <div class="stat gold"><span>Valeur</span><b id="vValue">0 €</b></div>
+    <div class="stat"><span>Plus-value</span><b id="vGain">—</b></div>
+    <div class="stat"><span>Total payé</span><b id="vTotal">0 €</b></div>
     <div class="stat"><span>Cartes</span><b id="vCount">0</b></div>
-    <div class="stat gold"><span>Total payé</span><b id="vTotal">0 €</b></div>
   </div>
-  <div class="search" style="margin-top:12px"><input id="vSearch" placeholder="🔍 Rechercher une carte…" oninput="renderVault()"></div>
+  <div class="row" style="margin-top:10px;align-items:center">
+    <div class="mut" id="vUpdated" style="flex:1;font-size:12px"></div>
+    <button id="refreshBtn" class="ghost tiny" style="flex:none" onclick="refreshPrices(true)">🔄 Prix</button>
+  </div>
+  <div class="search" style="margin-top:10px"><input id="vSearch" placeholder="🔍 Rechercher une carte…" oninput="renderVault()"></div>
   <div class="chips" id="vaultChips" style="margin-top:12px;margin-bottom:0"></div>
   <div id="vault" class="grid" style="margin-top:6px"></div>
   <div class="card">

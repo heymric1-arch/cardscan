@@ -22,22 +22,41 @@ MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json"}
 
 
-TCG_CACHE = {}
+import time
+
+TCG_CACHE = {}          # chemin -> (horodatage, contenu)
+
+
+def cache_get(key, ttl):
+    hit = TCG_CACHE.get(key)
+    return hit[1] if hit and time.time() - hit[0] < ttl else None
+
+
+def cache_put(key, body):
+    if len(TCG_CACHE) > 400:
+        TCG_CACHE.clear()
+    TCG_CACHE[key] = (time.time(), body)
+
+
+def ttl_for(path):
+    # fiches de cartes (avec prix) : 6 h ; listes / séries : 24 h
+    return 6 * 3600 if re.search(r"/cards/[^?]+$|/card/", path) else 24 * 3600
+
+
 TCG_PATH = re.compile(r"^/api/tcgdex/((?:fr|en|ja)/(?:cards|sets)(?:/[\w.\-]+)?)(\?[^#]*)?$")
 
 
 def tcgdex(path_qs):
     """Relais vers l'API gratuite TCGdex (évite les blocages du navigateur)."""
-    if path_qs in TCG_CACHE:
-        return 200, TCG_CACHE[path_qs]
+    hit = cache_get(path_qs, ttl_for(path_qs))
+    if hit is not None:
+        return 200, hit
     req = urllib.request.Request("https://api.tcgdex.net/v2/" + path_qs,
                                  headers={"User-Agent": "CardScan/1.0", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             body = r.read()
-        if len(TCG_CACHE) > 300:
-            TCG_CACHE.clear()
-        TCG_CACHE[path_qs] = body
+        cache_put(path_qs, body)
         return 200, body
     except urllib.error.HTTPError as e:
         return e.code, json.dumps({"error": f"TCGdex {e.code}"}).encode()
@@ -50,19 +69,38 @@ OP_PATH = re.compile(r"^/api/optcg/((?:sets|decks|promos)/card/[A-Z0-9\-]+/|allS
 
 def optcg(path):
     """Relais vers l'API gratuite optcgapi.com (cartes One Piece)."""
-    if path in TCG_CACHE:
-        return 200, TCG_CACHE[path]
+    hit = cache_get(path, ttl_for(path))
+    if hit is not None:
+        return 200, hit
     req = urllib.request.Request("https://optcgapi.com/api/" + path,
                                  headers={"User-Agent": "CardScan/1.0", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             body = r.read()
-        TCG_CACHE[path] = body
+        cache_put(path, body)
         return 200, body
     except urllib.error.HTTPError as e:
         return e.code, json.dumps({"error": f"optcgapi {e.code}"}).encode()
     except Exception as e:
         return 502, json.dumps({"error": "Connexion optcgapi impossible : " + str(e)}).encode()
+
+
+def fx_usd_eur():
+    """Taux USD → EUR du jour (BCE via frankfurter), mis en cache 12 h."""
+    hit = cache_get("fx", 12 * 3600)
+    if hit is not None:
+        return hit
+    for url in ("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR",
+                "https://api.frankfurter.app/latest?from=USD&to=EUR"):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "CardScan/1.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                rate = json.loads(r.read())["rates"]["EUR"]
+            cache_put("fx", rate)
+            return rate
+        except Exception:
+            continue
+    return None
 
 
 # ---------- IA Claude (reconnaissance des cartes) ----------
@@ -186,6 +224,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/config":
             return self._json(200, {"ai": bool(get_key())})
+        if self.path == "/api/fx":
+            rate = fx_usd_eur()
+            return self._json(200 if rate else 502, {"USD_EUR": rate})
         mo = OP_PATH.match(self.path)
         m = TCG_PATH.match(self.path)
         if mo:

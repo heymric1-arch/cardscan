@@ -8,19 +8,23 @@ Elle tourne sur le téléphone avec **Termux** et s'ouvre dans **Chrome** (`http
 
 ## Installation (une seule fois)
 
+Partager `cardscan.zip` à Termux, puis :
+
 ```bash
-pkg install -y git python
-git clone https://github.com/heymric1-arch/cardscan ~/cardscan
+pkg install -y unzip python
+unzip -o ~/downloads/cardscan.zip -d ~ && rm ~/downloads/cardscan*.zip
 bash ~/cardscan/scripts/install-termux.sh
 source ~/.bashrc
 ```
+
+(Avec GitHub : `git clone https://github.com/heymric1-arch/cardscan ~/cardscan` à la place du zip.)
 
 ## Utilisation
 
 | Commande | Effet |
 |---|---|
 | `cardscan` | lance l'app |
-| `cardscan-maj` | récupère la dernière version (`git pull`) puis lance l'app |
+| `cardscan-maj` | installe le dernier zip partagé à Termux (ou `git pull`) puis lance l'app |
 
 Ou avec le widget **Termux:Widget** → `Card-Scan`.
 

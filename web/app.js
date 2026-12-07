@@ -67,11 +67,12 @@ function pickGrader(g){
 let db;
 function openDB(){
   return new Promise((res, rej) => {
-    const r = indexedDB.open("psaScanner", 1);
+    const r = indexedDB.open("psaScanner", 2);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains("history")) d.createObjectStore("history", { keyPath: "id" });
       if (!d.objectStoreNames.contains("vault")) d.createObjectStore("vault", { keyPath: "id" });
+      if (!d.objectStoreNames.contains("snapshots")) d.createObjectStore("snapshots", { keyPath: "day" });
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -89,7 +90,7 @@ const put = (store, obj) => tx(store, "readwrite", s => s.put(obj));
 const del = (store, id) => tx(store, "readwrite", s => s.delete(id));
 const clearStore = store => tx(store, "readwrite", s => s.clear());
 function norm(x){ if (!x.grader) x.grader = "PSA"; if (x.game === undefined) x.game = "Pokemon"; return x; }
-const all = async store => (await tx(store, "readonly", s => s.getAll())).map(norm);
+const all = async store => { const r = await tx(store, "readonly", s => s.getAll()); return store === "snapshots" ? r : r.map(norm); };
 
 /* ---------- Carte en cours ---------- */
 let cur = null;   // { id, grader, cert, name, grade, lang, game, photo, ts }
@@ -134,7 +135,7 @@ function fillForm(){
     $("certLink").textContent = "🔎 Fiche " + gLabel(c.grader) + " #" + c.cert;
     $("certHint").textContent = G.direct ? "" : "Pas de lien direct pour " + gLabel(c.grader) + " : le numéro est copié, colle-le sur leur site si besoin.";
   } else { disable($("certLink")); $("certLink").textContent = "🔎 Ouvrir la fiche officielle"; $("certHint").textContent = ""; }
-  renderPhoto(); updateLinks();
+  renderPhoto(); updateLinks(); renderValue();
   $("addZone").classList.toggle("hide", !cur);
 }
 
@@ -289,7 +290,7 @@ function scoreName(name, toks){ const n = normTxt(name); return toks.reduce((s, 
 /* --- Pokémon (TCGdex) --- */
 function pkCand(c, lang, s){
   const official = (s.cardCount || {}).official;
-  return { name: c.name, setName: s.name || c.id, lang,
+  return { name: c.name, setName: s.name || c.id, lang, ref: { src: "tcgdex", lang, id: c.id },
            numTxt: c.localId + (official ? "/" + String(official).padStart(String(c.localId).length, "0") : ""),
            img: c.image ? c.image + "/low.webp" : "" };
 }
@@ -337,12 +338,13 @@ function matchOPCode(text){
   return m ? "P-" + fix(m[1]) : null;
 }
 const pick = (o, keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== "") return o[k]; return ""; };
-function opCand(c, fallbackCode){
+function opCand(c, fallbackCode, kind = "sets"){
   const code = String(pick(c, ["card_set_id", "card_id", "id", "code"]) || fallbackCode).toUpperCase();
   const img = pick(c, ["card_image", "image_url", "image"]) || ("https://en.onepiece-cardgame.com/images/cardlist/card/" + code + ".png");
   const variant = String(pick(c, ["card_image_id"]) || "");
   return { name: pick(c, ["card_name", "name"]) || code, setName: pick(c, ["set_name", "set"]) || code.split("-")[0],
-           rarity: pick(c, ["rarity"]), numTxt: code, img, lang: "", alt: /_p\d|parallel|alt/i.test(variant + " " + pick(c, ["card_name"])) };
+           rarity: pick(c, ["rarity"]), numTxt: code, img, lang: "", alt: /_p\d|parallel|alt/i.test(variant + " " + pick(c, ["card_name"])),
+           ref: { src: "optcg", kind, code, imgId: variant } };
 }
 async function opFetch(path){
   const r = await fetch("/api/optcg/" + path);
@@ -356,7 +358,7 @@ async function searchOPCode(code){
   const order = code.startsWith("ST") ? ["decks", "sets", "promos"] : code.startsWith("P-") ? ["promos", "sets", "decks"] : ["sets", "decks", "promos"];
   let found = [];
   for (const kind of order) {
-    try { found = (await opFetch(kind + "/card/" + encodeURIComponent(code) + "/")).map(c => opCand(c, code)); } catch (e) {}
+    try { found = (await opFetch(kind + "/card/" + encodeURIComponent(code) + "/")).map(c => opCand(c, code, kind)); } catch (e) {}
     if (found.length) break;
   }
   showCands(found, [], code);
@@ -364,9 +366,9 @@ async function searchOPCode(code){
 async function searchOPName(name){
   recoStatus('<span class="spin"></span>Recherche « ' + esc(name) + " »… <span class=\"mut\">(1re fois : chargement de la base)</span>");
   let all = [];
-  for (const p of ["allSetCards/", "allSTCards/"]) { try { all = all.concat(await opFetch(p)); } catch (e) {} }
+  for (const [p, kind] of [["allSetCards/", "sets"], ["allSTCards/", "decks"]]) { try { all = all.concat((await opFetch(p)).map(c => opCand(c, "", kind))); } catch (e) {} }
   const toks = nameTokens(name);
-  const found = all.map(c => opCand(c, "")).filter(c => scoreName(c.name, toks) >= 2 * toks.length);
+  const found = all.filter(c => scoreName(c.name, toks) >= 2 * toks.length);
   showCands(found.slice(0, 60), toks, "« " + name + " »");
 }
 
@@ -388,11 +390,24 @@ function showCands(list, toks, label){
       ${c.img ? `<img loading="lazy" src="${esc(c.img)}" onerror="this.style.visibility='hidden'">` : '<div class="thumb" style="width:100%;height:auto;aspect-ratio:63/88">🃏</div>'}
       <div class="cn">${esc(c.name)}</div>
       <div class="cs">${esc(c.setName)} · ${esc(c.numTxt)}${c.rarity ? " · " + esc(c.rarity) : ""}</div>
+      <div class="cp" id="cp${i}">${c.ref ? '<span class="mut">…</span>' : ""}</div>
     </div>`).join("");
+  const list0 = candList;
+  list0.slice(0, 12).forEach(async (c, i) => {
+    if (!c.ref) return;
+    try {
+      const p = await fetchPrice(c.ref);
+      if (candList !== list0) return;
+      c.price = p;
+      const el = $("cp" + i); if (el) el.innerHTML = p && p.eur != null ? fmtEUR(p.eur) : '<span class="mut">pas de prix</span>';
+    } catch (e) { const el = $("cp" + i); if (el) el.innerHTML = ""; }
+  });
 }
-function pickCand(i){
+async function pickCand(i){
   const c = candList[i]; if (!c) return;
   if (!cur) newCurrent("");
+  cur.ref = c.ref || null; cur.priceKind = "normal";
+  cur.value = c.price && c.price.eur != null ? c.price.eur : null; cur.valueSrc = c.price ? c.price.src : ""; cur.valueAt = Date.now();
   const base = String(c.name).replace(/\s*\((parallel|alternate art|alt art)\)\s*/i, " ").trim();
   $("name").value = base + " " + c.numTxt + (c.alt ? " Parallel" : "");
   cur.set = c.setName;
@@ -401,6 +416,55 @@ function pickCand(i){
   $("cands").innerHTML = "";
   recoStatus("✅ " + esc(c.name) + " · " + esc(c.setName) + " · " + esc(c.numTxt));
   toast("Carte remplie ✅");
+  if (cur.ref && !c.price) {
+    try { const p = await fetchPrice(cur.ref); cur.value = p && p.eur != null ? p.eur : null; cur.valueSrc = p ? p.src : ""; } catch (e) {}
+  }
+  renderValue(); saveHist();
+}
+
+/* ---------- Prix (Cardmarket via TCGdex, TCGplayer via optcgapi) ---------- */
+let fxUSD = null, fxApprox = false;
+function fmtEUR(v){ return v == null ? "—" : Number(v).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: v < 10 ? 2 : 0 }); }
+async function getFx(){
+  if (fxUSD) return fxUSD;
+  try { const d = await (await fetch("/api/fx")).json(); if (d.USD_EUR) { fxUSD = d.USD_EUR; return fxUSD; } } catch (e) {}
+  fxApprox = true; return 0.9;
+}
+function cmValue(cm, kind){
+  if (!cm) return null;
+  const sfx = kind === "holo" ? "-holo" : "";
+  for (const k of ["trend", "avg30", "avg7", "avg"]) { const v = cm[k + sfx]; if (typeof v === "number" && v > 0) return v; }
+  return null;
+}
+async function fetchPrice(ref, kind = "normal"){
+  if (!ref) return null;
+  if (ref.src === "tcgdex") {
+    const d = await tcg(ref.lang + "/cards/" + encodeURIComponent(ref.id));
+    const cm = d.pricing && d.pricing.cardmarket, hasHolo = cmValue(cm, "holo") != null;
+    let v = cmValue(cm, kind);
+    if (v == null && kind === "normal" && hasHolo) v = cmValue(cm, "holo");
+    if (v != null) return { eur: v, src: "Cardmarket", hasHolo };
+    const tp = d.pricing && d.pricing.tcgplayer;
+    const o = tp && Object.values(tp).find(x => x && typeof x === "object" && x.marketPrice);
+    if (o) return { eur: o.marketPrice * await getFx(), src: "TCGplayer", hasHolo };
+    return { eur: null, src: "", hasHolo };
+  }
+  if (ref.src === "optcg") {
+    const list = await opFetch(ref.kind + "/card/" + encodeURIComponent(ref.code) + "/");
+    const it = list.find(x => String(pick(x, ["card_image_id"])) === ref.imgId) || list[0];
+    const usd = parseFloat(pick(it, ["market_price", "inventory_price"]));
+    return usd ? { eur: usd * await getFx(), src: "TCGplayer" } : { eur: null, src: "" };
+  }
+  return null;
+}
+function renderValue(){
+  const box = $("valueBox"); if (!box) return;
+  if (!cur) { box.classList.add("hide"); return; }
+  box.classList.remove("hide");
+  if (cur.value != null) box.innerHTML = `💶 Valeur marché : <b>${fmtEUR(cur.value)}</b> <span class="mut">· ${esc(cur.valueSrc || "")}${fxApprox && cur.valueSrc === "TCGplayer" ? " (≈ taux $)" : ""}</span>`;
+  else if (cur.ref) box.innerHTML = '<span class="mut">💶 Pas de prix marché pour cette carte : tu pourras saisir une valeur dans le Vault.</span>';
+  else if (!isLoose(cur.grader)) box.innerHTML = '<span class="mut">💶 Carte gradée : saisis sa valeur estimée dans le Vault.</span>';
+  else box.innerHTML = '<span class="mut">💶 Choisis la version de la carte (reconnaissance) pour obtenir son prix.</span>';
 }
 
 /* ---------- IA Claude ---------- */
@@ -449,10 +513,19 @@ async function identifyAI(img){
     $("numIn").value = d.number || "";
     onEdit(); await saveHist();
     const conf = typeof d.confidence === "number" ? d.confidence : 1;
-    recoStatus("✅ " + esc(name) + (d.set ? " · " + esc(d.set) : "") + (d.rarity ? " · " + esc(d.rarity) : "") +
-      (conf < 0.6 ? '<br><span class="err">⚠️ Pas sûr à 100 % : vérifie le nom.</span>' : "") +
-      '<br><span class="mut">Corrige si besoin dans « Nom de la carte ».</span>');
+    const aiMsg = "✨ " + esc(name) + (d.set ? " · " + esc(d.set) : "") + (d.rarity ? " · " + esc(d.rarity) : "") +
+      (conf < 0.6 ? '<br><span class="err">⚠️ Pas sûr à 100 % : vérifie le nom.</span>' : "");
+    recoStatus(aiMsg);
     toast("Carte reconnue ✨");
+    // recherche des versions dans la base pour avoir le prix
+    const pk = game === "Pokemon" ? matchNum(d.number || "") : null, op = game === "OnePiece" ? matchOPCode(d.number || "") : null;
+    if (pk) await searchByNumber(pk, nameTokens(d.name || ""));
+    else if (op) await searchOPCode(op);
+    if (pk || op) {
+      if (candList.length === 1) { await pickCand(0); recoStatus(aiMsg + "<br>✅ Trouvée dans la base" + (cur.value != null ? " : " + fmtEUR(cur.value) : "")); }
+      else if (candList.length > 1) recoStatus(aiMsg + "<br><b>Choisis la version exacte</b> pour avoir son prix 👇");
+      else recoStatus(aiMsg + '<br><span class="mut">Pas trouvée dans la base : pas de prix auto, tu peux en saisir un dans le Vault.</span>');
+    } else recoStatus(aiMsg + '<br><span class="mut">Corrige si besoin dans « Nom de la carte ».</span>');
   } catch (e) {
     recoStatus('<span class="err">IA : ' + esc(e.message) + '</span>');
     if (["Pokemon", "OnePiece"].includes(cur && cur.game) && lastImg) { recognizeCard(lastImg); }
@@ -661,8 +734,11 @@ async function addToVault(){
   const price = parseFloat(($("price").value || "").replace(",", "."));
   await put("vault", {
     id: "v" + Date.now(), grader: cur.grader, cert: cur.cert, name: cur.name, grade: cur.grade, lang: cur.lang, game: cur.game, set: cur.set || "",
-    photo: cur.photo, price: isNaN(price) ? null : price, added: Date.now()
+    photo: cur.photo, price: isNaN(price) ? null : price, added: Date.now(),
+    ref: cur.ref || null, priceKind: cur.priceKind || "normal", value: cur.value ?? null, valueSrc: cur.valueSrc || "", valueAt: cur.valueAt || Date.now(),
+    manualValue: null, qty: 1
   });
+  snapshot();
   await saveHist();
   $("price").value = "";
   toast("Ajouté au Vault ✅");
@@ -672,9 +748,17 @@ function setVFilter(f){ vFilter = f; renderVault(); }
 async function renderVault(){
   const q = ($("vSearch").value || "").toLowerCase();
   const v = (await all("vault")).sort((a, b) => b.added - a.added);
-  $("vCount").textContent = v.length;
-  const total = v.reduce((s, x) => s + (x.price || 0), 0);
-  $("vTotal").textContent = total.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " €";
+  $("vCount").textContent = v.reduce((s, x) => s + (x.qty || 1), 0);
+  const paid = v.reduce((s, x) => s + (x.price || 0) * (x.qty || 1), 0);
+  const worth = v.reduce((s, x) => s + (valueOf(x) || 0) * (x.qty || 1), 0);
+  const gainBase = v.filter(x => x.price != null && valueOf(x) != null);
+  const gain = gainBase.reduce((s, x) => s + (valueOf(x) - x.price) * (x.qty || 1), 0);
+  $("vTotal").textContent = fmtEUR(paid);
+  $("vValue").textContent = fmtEUR(worth);
+  $("vGain").textContent = gainBase.length ? (gain >= 0 ? "+" : "−") + fmtEUR(Math.abs(gain)) : "—";
+  $("vGain").className = gainBase.length ? (gain >= 0 ? "pos" : "neg") : "";
+  const oldest = v.filter(x => x.ref).reduce((m, x) => Math.min(m, x.valueAt || 0), Infinity);
+  $("vUpdated").textContent = oldest === Infinity ? "" : "Prix du " + new Date(oldest).toLocaleDateString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const present = Object.keys(GRADERS).filter(g => v.some(x => x.grader === g));
   if (vFilter !== "Tous" && !present.includes(vFilter)) vFilter = "Tous";
   $("vaultChips").innerHTML = present.length > 1 ? ["Tous", ...present].map(g =>
@@ -688,7 +772,11 @@ async function renderVault(){
       <div class="b">
         <div class="t">${esc(x.name || "(sans nom)")}</div>
         <div class="m">${isLoose(x.grader) ? (x.set ? esc(x.set) : "Loose") + " · " + esc(condName(x.grade)) : (x.cert ? "#" + esc(x.cert) : esc(gLabel(x.grader)))}${x.lang ? " · " + esc(x.lang) : ""}</div>
+        ${valueLine(x)}
+        <label class="mini">Payé</label>
         <input inputmode="decimal" placeholder="Prix payé €" value="${x.price ?? ""}" onchange="setPrice('${esc(x.id)}', this.value)">
+        ${x.ref ? (x.hasHolo ? `<select class="kind" onchange="setKind('${esc(x.id)}', this.value)"><option value="normal" ${x.priceKind !== "holo" ? "selected" : ""}>Version normale</option><option value="holo" ${x.priceKind === "holo" ? "selected" : ""}>Holo / Reverse</option></select>` : "")
+                : `<label class="mini">Valeur estimée</label><input inputmode="decimal" placeholder="Valeur €" value="${x.manualValue ?? ""}" onchange="setManual('${esc(x.id)}', this.value)">`}
         <div class="acts">
           <button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>
           <button class="sq" onclick="delVault('${esc(x.id)}')">🗑</button>
@@ -698,26 +786,71 @@ async function renderVault(){
       : '<div class="emptyV"><div>🗃</div>Ton Vault est vide.<br>Scanne une carte puis appuie sur « ＋ Ajouter ».</div>');
   updatePill(v.length);
 }
+function valueOf(x){ return x.manualValue != null ? x.manualValue : (x.value != null ? x.value : null); }
+function valueLine(x){
+  const v = valueOf(x);
+  if (v == null) return `<div class="val mut">${x.ref ? "Pas de prix marché" : "Valeur : —"}</div>`;
+  let g = "";
+  if (x.price != null) { const d = v - x.price; g = ` <span class="${d >= 0 ? "pos" : "neg"}">${d >= 0 ? "+" : "−"}${fmtEUR(Math.abs(d))}</span>`; }
+  return `<div class="val">${fmtEUR(v)}${g}</div>`;
+}
+async function setManual(id, val){
+  const x = (await all("vault")).find(v => v.id === id); if (!x) return;
+  const p = parseFloat(String(val).replace(",", "."));
+  x.manualValue = isNaN(p) ? null : p; await put("vault", x); snapshot(); renderVault();
+}
+async function setKind(id, kind){
+  const x = (await all("vault")).find(v => v.id === id); if (!x) return;
+  x.priceKind = kind; await put("vault", x);
+  await refreshOne(x); renderVault();
+}
+async function refreshOne(x){
+  try {
+    const p = await fetchPrice(x.ref, x.priceKind || "normal");
+    if (p) { x.value = p.eur; x.valueSrc = p.src; x.hasHolo = !!p.hasHolo; x.valueAt = Date.now(); await put("vault", x); }
+  } catch (e) {}
+}
+let refreshing = false;
+async function refreshPrices(force){
+  if (refreshing) return; refreshing = true;
+  const items = (await all("vault")).filter(x => x.ref && (force || !x.valueAt || Date.now() - x.valueAt > 12 * 3600e3 || x.hasHolo === undefined));
+  if (!items.length) { refreshing = false; if (force) toast("Prix déjà à jour"); snapshot(); return; }
+  $("refreshBtn").innerHTML = '<span class="spin"></span>' + items.length;
+  let i = 0;
+  const worker = async () => { while (i < items.length) { const x = items[i++]; await refreshOne(x); } };
+  await Promise.all([worker(), worker(), worker()]);
+  refreshing = false; $("refreshBtn").textContent = "🔄 Prix";
+  toast(items.length + " prix mis à jour"); await snapshot(); renderVault();
+}
+async function snapshot(){
+  try {
+    const v = await all("vault");
+    const n = new Date(), day = n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0");
+    await put("snapshots", { day, value: v.reduce((s, x) => s + (valueOf(x) || 0) * (x.qty || 1), 0),
+      paid: v.reduce((s, x) => s + (x.price || 0) * (x.qty || 1), 0), count: v.length, ts: Date.now() });
+  } catch (e) {}
+}
 function updatePill(n){ $("vaultPill").textContent = "🗃 " + n + (n > 1 ? " cartes" : " carte"); }
 async function setPrice(id, val){
   const x = (await all("vault")).find(v => v.id === id); if (!x) return;
   const p = parseFloat(String(val).replace(",", "."));
-  x.price = isNaN(p) ? null : p; await put("vault", x); renderVault();
+  x.price = isNaN(p) ? null : p; await put("vault", x); snapshot(); renderVault();
 }
 async function openVault(id){
   const x = (await all("vault")).find(v => v.id === id); if (!x) return;
   cur = { id: x.cert ? "c" + x.grader + x.cert : "h" + Date.now(), grader: x.grader, cert: x.cert, name: x.name, grade: x.grade,
-          lang: x.lang, game: x.game, set: x.set || "", photo: x.photo, ts: Date.now(), saved: true };
+          lang: x.lang, game: x.game, set: x.set || "", photo: x.photo, ts: Date.now(), saved: true,
+          ref: x.ref || null, priceKind: x.priceKind || "normal", value: valueOf(x), valueSrc: x.manualValue != null ? "ta valeur" : (x.valueSrc || ""), valueAt: x.valueAt };
   tab("Scan"); fillForm(); $("msg").innerHTML = ""; window.scrollTo(0, 0);
 }
 async function delVault(id){
   if (!confirm("Retirer cette carte du Vault ?")) return;
-  await del("vault", id); renderVault(); renderHist();
+  await del("vault", id); snapshot(); renderVault(); renderHist();
 }
 
 /* ---------- Sauvegarde ---------- */
 async function exportData(){
-  const data = { app: "cardScan", version: 5, date: new Date().toISOString(), vault: await all("vault"), history: await all("history") };
+  const data = { app: "cardScan", version: 5, date: new Date().toISOString(), vault: await all("vault"), history: await all("history"), snapshots: await all("snapshots") };
   const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -732,6 +865,7 @@ function importData(input){
       const d = JSON.parse(r.result);
       for (const x of d.vault || []) await put("vault", norm(x));
       for (const x of d.history || []) await put("history", norm(x));
+      for (const x of d.snapshots || []) await put("snapshots", x);
       toast("Sauvegarde importée ✅"); renderVault(); renderHist();
     } catch (e) { toast("Fichier invalide"); }
   };
@@ -744,7 +878,7 @@ function tab(t){
     $("tab" + n).classList.toggle("hide", n !== t);
     $("nav" + n).classList.toggle("on", n === t);
   }
-  if (t === "Vault") renderVault();
+  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); }
   if (scanning && t !== "Scan") stopScan();
   if (camStream && t !== "Scan") closeCam();
 }
