@@ -452,6 +452,11 @@ async function fetchPrice(ref, kind = "normal"){
     if (o) return { eur: o.marketPrice * await getFx(), src: "TCGplayer", hasHolo };
     return { eur: null, src: "", hasHolo };
   }
+  if (ref.src === "tcgcsv") {
+    const r = await fetch(`/api/sealed/${ref.cat}/${ref.group}`); if (!r.ok) return null;
+    const it = (await r.json()).find(p => String(p.id) === String(ref.pid));
+    return it && it.usd ? { eur: it.usd * await getFx(), src: "TCGplayer" } : { eur: null, src: "" };
+  }
   if (ref.src === "optcg") {
     const list = await opFetch(ref.kind + "/card/" + encodeURIComponent(ref.code) + "/");
     const it = list.find(x => String(pick(x, ["card_image_id"])) === ref.imgId) || list[0];

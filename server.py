@@ -85,6 +85,74 @@ def optcg(path):
         return 502, json.dumps({"error": "Connexion optcgapi impossible : " + str(e)}).encode()
 
 
+# ---------- Catalogue du scellé (tcgcsv.com = miroir quotidien de TCGplayer) ----------
+TCGCSV = "https://tcgcsv.com/tcgplayer/"
+SEALED_GAMES = {            # jeu -> (mot-clé du nom de catégorie, id par défaut)
+    "pokemon": ("pokemon", 3), "pokemon-jp": ("pokemon japan", 85),
+    "onepiece": ("one piece card game", 68), "riftbound": ("riftbound", None),
+}
+
+
+def tcgcsv_json(path, ttl=12 * 3600):
+    hit = cache_get("csv:" + path, ttl)
+    if hit is not None:
+        return hit
+    req = urllib.request.Request(TCGCSV + path, headers={"User-Agent": "CardScan/1.0", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.loads(r.read())
+    res = data.get("results", data) if isinstance(data, dict) else data
+    cache_put("csv:" + path, res)
+    return res
+
+
+def sealed_category(game):
+    key, default = SEALED_GAMES.get(game, (None, None))
+    if key is None:
+        return None
+    try:
+        cats = tcgcsv_json("categories", 7 * 24 * 3600)
+        names = {c["categoryId"]: (c.get("name") or "").lower() for c in cats}
+        exact = [i for i, n in names.items() if n == key]
+        if exact:
+            return exact[0]
+        part = [i for i, n in names.items() if key in n and (game != "pokemon" or "japan" not in n)]
+        if part:
+            return part[0]
+    except Exception:
+        pass
+    return default
+
+
+def sealed_groups(game):
+    cat = sealed_category(game)
+    if not cat:
+        return 404, {"error": "Jeu introuvable sur TCGplayer"}
+    groups = tcgcsv_json(f"{cat}/groups", 24 * 3600)
+    out = [{"id": g["groupId"], "name": g.get("name", ""), "abbr": g.get("abbreviation") or "",
+            "date": (g.get("publishedOn") or "")[:10]} for g in groups]
+    out.sort(key=lambda g: g["date"], reverse=True)
+    return 200, {"cat": cat, "groups": out}
+
+
+def sealed_products(cat, group):
+    products = tcgcsv_json(f"{cat}/{group}/products")
+    prices = tcgcsv_json(f"{cat}/{group}/prices", 6 * 3600)
+    best = {}
+    for p in prices:
+        mp = p.get("marketPrice") or p.get("midPrice")
+        if mp and (p["productId"] not in best or p.get("subTypeName") == "Normal"):
+            best[p["productId"]] = mp
+    out = []
+    for p in products:
+        ext = {e.get("name"): e.get("value") for e in (p.get("extendedData") or [])}
+        if "Number" in ext or "Rarity" in ext:      # c'est une carte, pas du scellé
+            continue
+        img = (p.get("imageUrl") or "").replace("_200w", "_400w")
+        out.append({"id": p["productId"], "name": p.get("name", ""), "img": img, "url": p.get("url", ""), "usd": best.get(p["productId"])})
+    out.sort(key=lambda x: -(x["usd"] or 0))
+    return 200, out
+
+
 def fx_usd_eur():
     """Taux USD → EUR du jour (BCE via frankfurter), mis en cache 12 h."""
     hit = cache_get("fx", 12 * 3600)
@@ -262,6 +330,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/config":
             return self._json(200, {"ai": bool(get_key())})
+        m = re.fullmatch(r"/api/sealed/groups/([a-z\-]+)", self.path)
+        if m:
+            try:
+                code, obj = sealed_groups(m.group(1))
+            except Exception as e:
+                code, obj = 502, {"error": "Catalogue injoignable : " + str(e)}
+            return self._json(code, obj)
+        m = re.fullmatch(r"/api/sealed/(\d+)/(\d+)", self.path)
+        if m:
+            try:
+                code, obj = sealed_products(m.group(1), m.group(2))
+            except Exception as e:
+                code, obj = 502, {"error": "Catalogue injoignable : " + str(e)}
+            return self._json(code, obj)
         if self.path == "/api/fx":
             rate = fx_usd_eur()
             return self._json(200 if rate else 502, {"USD_EUR": rate})

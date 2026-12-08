@@ -255,3 +255,14 @@ nav button { padding:12px 6px; font-size:13px; }
 button:disabled { opacity:.4; }
 .vcard .dateIn { font-size:13px; padding:7px 8px; border-radius:10px; }
 .vcard .added { font-size:11px; color:var(--mut); margin-top:6px; }
+
+/* v19 : catalogue du scellé */
+.sGrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
+.sc { position:relative; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px; cursor:pointer; }
+.sc.own { border-color:rgba(32,192,138,.5); }
+.sc .sImg { height:120px; display:flex; align-items:center; justify-content:center; background:#fff; border-radius:10px; font-size:34px; overflow:hidden; }
+.sc .sImg img { max-width:100%; max-height:100%; object-fit:contain; }
+.sc .qty { position:absolute; top:12px; right:12px; background:var(--ok); color:#05271b; font-weight:700; font-size:11px; padding:2px 6px; border-radius:99px; }
+.sc .sn { font-size:12px; font-weight:600; margin-top:6px; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:31px; }
+.sc .sp { font-weight:700; color:var(--ok); font-size:14px; margin-top:2px; }
+.sealedSheetImg { background:#fff; object-fit:contain; max-height:300px; padding:8px; }
