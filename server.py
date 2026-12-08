@@ -38,6 +38,46 @@ def cache_put(key, body):
     TCG_CACHE[key] = (time.time(), body)
 
 
+# ---------- Protection contre les pannes / changements des sources externes ----------
+# Chaque réponse VALIDE est recopiée sur le disque. Si une source tombe en panne ou renvoie
+# n'importe quoi, on ressert la dernière version valide au lieu de casser l'app.
+STALE_DIR = os.path.expanduser("~/.cardscan_cache")
+STALE_USED = {}          # source -> horodatage de la copie ressortie
+
+
+def _stale_file(key):
+    import hashlib
+    return os.path.join(STALE_DIR, hashlib.sha1(key.encode()).hexdigest() + ".json")
+
+
+def stale_save(key, body):
+    try:
+        os.makedirs(STALE_DIR, exist_ok=True)
+        with open(_stale_file(key), "wb") as f:
+            f.write(body if isinstance(body, bytes) else json.dumps(body).encode())
+    except OSError:
+        pass
+
+
+def stale_load(key, source):
+    try:
+        path = _stale_file(key)
+        with open(path, "rb") as f:
+            body = f.read()
+        STALE_USED[source] = os.path.getmtime(path)
+        return body
+    except OSError:
+        return None
+
+
+def valid_json(body):
+    try:
+        data = json.loads(body)
+        return data if isinstance(data, (list, dict)) else None
+    except (ValueError, TypeError):
+        return None
+
+
 def ttl_for(path):
     # fiches de cartes (avec prix) : 6 h ; listes / séries : 24 h
     return 6 * 3600 if re.search(r"/cards/[^?]+$|/card/", path) else 24 * 3600
@@ -56,12 +96,20 @@ def tcgdex(path_qs):
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             body = r.read()
+        if valid_json(body) is None:
+            raise ValueError("réponse illisible (format changé ?)")
         cache_put(path_qs, body)
+        stale_save("tcgdex:" + path_qs, body)
+        STALE_USED.pop("TCGdex", None)
         return 200, body
     except urllib.error.HTTPError as e:
-        return e.code, json.dumps({"error": f"TCGdex {e.code}"}).encode()
+        if e.code == 404:
+            return 404, json.dumps({"error": "TCGdex 404"}).encode()
+        err = f"TCGdex {e.code}"
     except Exception as e:
-        return 502, json.dumps({"error": "Connexion TCGdex impossible : " + str(e)}).encode()
+        err = "Connexion TCGdex impossible : " + str(e)
+    old = stale_load("tcgdex:" + path_qs, "TCGdex")
+    return (200, old) if old is not None else (502, json.dumps({"error": err}).encode())
 
 
 OP_PATH = re.compile(r"^/api/optcg/((?:sets|decks|promos)/card/[A-Z0-9\-]+/|(?:sets|decks)/[A-Za-z0-9\-]+/|allSetCards/|allSTCards/|allSets/|allDecks/)$")
@@ -77,12 +125,20 @@ def optcg(path):
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             body = r.read()
+        if valid_json(body) is None:
+            raise ValueError("réponse illisible (format changé ?)")
         cache_put(path, body)
+        stale_save("optcg:" + path, body)
+        STALE_USED.pop("optcgapi", None)
         return 200, body
     except urllib.error.HTTPError as e:
-        return e.code, json.dumps({"error": f"optcgapi {e.code}"}).encode()
+        if e.code == 404:
+            return 404, json.dumps({"error": "optcgapi 404"}).encode()
+        err = f"optcgapi {e.code}"
     except Exception as e:
-        return 502, json.dumps({"error": "Connexion optcgapi impossible : " + str(e)}).encode()
+        err = "Connexion optcgapi impossible : " + str(e)
+    old = stale_load("optcg:" + path, "optcgapi")
+    return (200, old) if old is not None else (502, json.dumps({"error": err}).encode())
 
 
 # ---------- Catalogue du scellé (tcgcsv.com = miroir quotidien de TCGplayer) ----------
@@ -98,11 +154,21 @@ def tcgcsv_json(path, ttl=12 * 3600):
     if hit is not None:
         return hit
     req = urllib.request.Request(TCGCSV + path, headers={"User-Agent": "CardScan/1.0", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = json.loads(r.read())
-    res = data.get("results", data) if isinstance(data, dict) else data
-    cache_put("csv:" + path, res)
-    return res
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read())
+        res = data.get("results", data) if isinstance(data, dict) else data
+        if not isinstance(res, list):
+            raise ValueError("format changé")
+        cache_put("csv:" + path, res)
+        stale_save("csv:" + path, res)
+        STALE_USED.pop("tcgcsv", None)
+        return res
+    except Exception:
+        old = stale_load("csv:" + path, "tcgcsv")
+        if old is None:
+            raise
+        return json.loads(old)
 
 
 def sealed_category(game):
@@ -163,17 +229,49 @@ def fx_usd_eur():
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "CardScan/1.0"})
             with urllib.request.urlopen(req, timeout=10) as r:
-                rate = json.loads(r.read())["rates"]["EUR"]
+                rate = float(json.loads(r.read())["rates"]["EUR"])
+            if not 0.3 < rate < 3:
+                raise ValueError("taux incohérent")
             cache_put("fx", rate)
+            stale_save("fx", json.dumps(rate).encode())
             return rate
         except Exception:
             continue
-    return None
+    old = stale_load("fx", "Taux $→€")
+    return float(json.loads(old)) if old else None
 
 
 # ---------- IA Claude (reconnaissance des cartes) ----------
 KEY_FILE = os.path.expanduser("~/.anthropic_key")
-MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"]
+MODELS = [m for m in os.environ.get("CARDSCAN_MODELS", "").split(",") if m] or ["claude-haiku-5-5", "claude-sonnet-5-5"]
+
+
+def available_models(key):
+    """Modèles réellement disponibles sur le compte (gratuit à interroger), mis en cache 24 h."""
+    hit = cache_get("models", 24 * 3600)
+    if hit is not None:
+        return hit
+    req = urllib.request.Request("https://api.anthropic.com/v1/models?limit=100",
+                                 headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        ids = [m["id"] for m in json.loads(r.read()).get("data", [])]
+    cache_put("models", ids)
+    return ids
+
+
+def model_candidates(key):
+    """Nos modèles préférés d'abord ; s'ils ont été retirés, le plus proche disponible."""
+    out = list(MODELS)
+    try:
+        ids = available_models(key)
+        for fam in ("haiku", "sonnet"):
+            for i in ids:
+                if fam in i and i not in out:
+                    out.append(i)
+                    break
+    except Exception:
+        pass
+    return out
 AI_PROMPT = """Tu identifies une carte à collectionner sur cette photo (jeu de cartes : Pokémon, One Piece, Riftbound ou autre).
 Lis attentivement le texte imprimé, surtout le numéro de carte en bas (ex. Pokémon « 199/165 », One Piece « OP14-096 »).
 Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
@@ -251,7 +349,7 @@ def identify(image_b64, media_type="image/jpeg", mode="card"):
     if not key:
         return 400, {"error": "Aucune clé API Claude enregistrée."}
     last = None
-    for model in MODELS:
+    for model in model_candidates(key):
         body = json.dumps({
             "model": model, "max_tokens": 1500 if mode == "sealed" else 500,
             "messages": [{"role": "user", "content": [
@@ -289,6 +387,79 @@ def identify(image_b64, media_type="image/jpeg", mode="card"):
     else:
         msg = f"Erreur API {code}"
     return code, {"error": msg, "detail": detail[:200]}
+
+
+def health():
+    """Teste chaque source en direct (sans cache) et vérifie que le format attendu est toujours là."""
+    import concurrent.futures
+
+    def get(url, headers=None, timeout=15):
+        req = urllib.request.Request(url, headers={"User-Agent": "CardScan/1.0", "Accept": "application/json", **(headers or {})})
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read()), int((time.time() - t0) * 1000)
+
+    def c_tcgdex():
+        d, ms = get("https://api.tcgdex.net/v2/fr/cards/sv03.5-199")
+        if not d.get("name"):
+            return "err", "format changé : plus de nom de carte", ms
+        if "pricing" not in d:
+            return "warn", "fonctionne, mais les prix ne sont plus fournis", ms
+        return "ok", "cartes et prix OK", ms
+
+    def c_optcg():
+        d, ms = get("https://optcgapi.com/api/sets/card/OP01-001/")
+        d = d if isinstance(d, list) else [d]
+        if not d or not (d[0].get("card_name") or d[0].get("name")):
+            return "err", "format changé : plus de nom de carte", ms
+        return "ok", "cartes One Piece OK", ms
+
+    def c_tcgcsv():
+        d, ms = get(TCGCSV + "categories")
+        res = d.get("results", d) if isinstance(d, dict) else d
+        if not isinstance(res, list) or not any(c.get("categoryId") == 3 for c in res):
+            return "err", "format changé : catégories introuvables", ms
+        return "ok", "catalogue du scellé OK", ms
+
+    def c_fx():
+        t0 = time.time()
+        rate = None
+        for url in ("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR", "https://api.frankfurter.app/latest?from=USD&to=EUR"):
+            try:
+                rate = float(get(url)[0]["rates"]["EUR"]); break
+            except Exception:
+                continue
+        ms = int((time.time() - t0) * 1000)
+        return ("ok", f"1 $ = {rate:.3f} €", ms) if rate else ("err", "taux indisponible (dernier taux connu utilisé)", ms)
+
+    def c_claude():
+        key = get_key()
+        if not key:
+            return "off", "clé non configurée", 0
+        d, ms = get("https://api.anthropic.com/v1/models?limit=100", {"x-api-key": key, "anthropic-version": "2023-06-01"})
+        ids = [m["id"] for m in d.get("data", [])]
+        cache_put("models", ids)
+        mine = [m for m in MODELS if m in ids]
+        if mine:
+            return "ok", "modèle " + mine[0], ms
+        alt = model_candidates(key)[len(MODELS):]
+        return ("warn", "modèle retiré, remplacé par " + alt[0], ms) if alt else ("err", "aucun modèle compatible", ms)
+
+    checks = {"TCGdex (Pokémon)": c_tcgdex, "optcgapi (One Piece)": c_optcg, "tcgcsv (scellé)": c_tcgcsv,
+              "Taux $→€": c_fx, "IA Claude": c_claude}
+    out = []
+    with concurrent.futures.ThreadPoolExecutor(5) as ex:
+        futs = {name: ex.submit(fn) for name, fn in checks.items()}
+        for name, f in futs.items():
+            try:
+                st, msg, ms = f.result(timeout=25)
+            except urllib.error.HTTPError as e:
+                st, msg, ms = "err", ("clé refusée" if e.code == 401 else f"erreur {e.code}"), 0
+            except Exception as e:
+                st, msg, ms = "err", "injoignable : " + str(e)[:80], 0
+            out.append({"name": name, "status": st, "msg": msg, "ms": ms})
+    stale = {k: time.strftime("%d/%m %H:%M", time.localtime(v)) for k, v in STALE_USED.items()}
+    return {"checks": out, "stale": stale, "at": int(time.time() * 1000)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -344,6 +515,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 code, obj = 502, {"error": "Catalogue injoignable : " + str(e)}
             return self._json(code, obj)
+        if self.path == "/api/health":
+            return self._json(200, health())
         if self.path == "/api/fx":
             rate = fx_usd_eur()
             return self._json(200 if rate else 502, {"USD_EUR": rate})

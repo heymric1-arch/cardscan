@@ -176,6 +176,7 @@
     <div><div class="logo">Mon <span>Vault</span></div><div class="sub">Ta collection</div></div>
     <button class="ghost tiny" onclick="openSealedScan()">＋ 📦 Scellé</button>
   </header>
+  <div id="healthWarn" class="healthWarn hide"></div>
   <div class="chips" id="invChips"></div>
   <div class="card chartCard">
     <div class="row" style="align-items:center">
@@ -202,6 +203,11 @@
   <div class="search" style="margin-top:10px"><input id="vSearch" placeholder="🔍 Rechercher une carte…" oninput="renderVault()"></div>
   <div class="chips" id="vaultChips" style="margin-top:12px;margin-bottom:0"></div>
   <div id="vault" class="grid" style="margin-top:6px"></div>
+  <div class="card">
+    <div class="head"><div class="title">🩺 État des sources</div><button class="ghost tiny" onclick="runHealth()">Vérifier</button></div>
+    <div class="mut" style="font-size:12px">Bases de prix et IA utilisées par l'app. Si l'une change ou tombe en panne, l'app garde tes derniers prix connus.</div>
+    <div id="healthBox" style="margin-top:8px"><div class="mut">Pas encore vérifié.</div></div>
+  </div>
   <div class="card">
     <div class="title">⚙️ IA Claude</div>
     <div class="mut" id="aiState">Vérification…</div>

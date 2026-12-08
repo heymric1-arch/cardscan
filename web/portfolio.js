@@ -276,3 +276,36 @@ function sealedVaultLinks(x){
   return `<a class="btn primary tinyBtn" target="_blank" href="https://www.ebay.fr/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1&_sop=13">eBay</a>
           <a class="btn cm tinyBtn" target="_blank" href="https://www.cardmarket.com/fr/${cmGame}/Products/Search?searchString=${encodeURIComponent(cleanQuery(x.cmSearch || x.name))}">CM</a>`;
 }
+
+/* ---------- État des sources externes ---------- */
+const ST_ICON = { ok: "✅", warn: "⚠️", err: "❌", off: "⚪" };
+async function runHealth(silent){
+  if (!silent) $("healthBox").innerHTML = '<div class="mut"><span class="spin"></span>Test des sources en cours…</div>';
+  try {
+    const d = await (await fetch("/api/health")).json();
+    try { localStorage.setItem("healthLast", JSON.stringify(d)); } catch (e) {}
+    renderHealth(d);
+    return d;
+  } catch (e) {
+    if (!silent) $("healthBox").innerHTML = '<div class="err">Serveur injoignable : relance l\'app dans Termux.</div>';
+  }
+}
+function renderHealth(d){
+  if (!d || !$("healthBox")) return;
+  const bad = d.checks.filter(c => c.status === "err" || c.status === "warn");
+  $("healthBox").innerHTML = d.checks.map(c => `
+    <div class="hrow"><span>${ST_ICON[c.status] || "•"}</span><b>${esc(c.name)}</b><span class="mut">${esc(c.msg)}</span></div>`).join("") +
+    (Object.keys(d.stale || {}).length ? `<div class="mut" style="font-size:12px;margin-top:8px">🛟 Copies de secours utilisées : ${Object.entries(d.stale).map(([k, v]) => esc(k) + " (" + esc(v) + ")").join(", ")}</div>` : "") +
+    `<div class="mut" style="font-size:12px;margin-top:8px">Vérifié le ${new Date(d.at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div>`;
+  const w = $("healthWarn");
+  if (w) {
+    w.classList.toggle("hide", !bad.length);
+    w.innerHTML = bad.length ? `⚠️ ${bad.map(c => esc(c.name)).join(", ")} : ${bad.length > 1 ? "problèmes détectés" : esc(bad[0].msg)}.<br><span class="mut">Tes prix déjà connus sont conservés. Envoie-moi ce message si ça dure.</span>` : "";
+  }
+}
+async function autoHealth(){
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem("healthLast") || "null"); } catch (e) {}
+  if (last) renderHealth(last);
+  if (!last || Date.now() - last.at > 24 * 3600e3) runHealth(true);     // test automatique une fois par jour
+}

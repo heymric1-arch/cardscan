@@ -921,7 +921,8 @@ function valueLine(x){
   if (v == null) return `<div class="val mut">${x.ref ? "Pas de prix marché" : "Valeur : —"}</div>`;
   let g = "";
   if (x.price != null) { const d = v - x.price; g = ` <span class="${d >= 0 ? "pos" : "neg"}">${d >= 0 ? "+" : "−"}${fmtEUR(Math.abs(d))}</span>`; }
-  return `<div class="val">${fmtEUR(v)}${g}</div>`;
+  const sus = x.priceSuspect ? `<div class="mut" style="font-size:11px">⚠️ nouveau prix suspect (${fmtEUR(x.priceSuspect)}) ignoré</div>` : "";
+  return `<div class="val">${fmtEUR(v)}${g}</div>${sus}`;
 }
 async function setManual(id, val){
   const x = (await all("vault")).find(v => v.id === id); if (!x) return;
@@ -934,9 +935,19 @@ async function setKind(id, kind){
   await refreshOne(x); renderVault();
 }
 async function refreshOne(x){
+  // Protection : un prix connu n'est JAMAIS effacé par une source en panne ou qui a changé de format.
+  // Si aucun nouveau prix valide n'arrive, on garde l'ancien (sa date montre qu'il n'est plus frais).
   try {
     const p = await fetchPrice(x.ref, x.priceKind || "normal");
-    if (p) { x.value = p.eur; x.valueSrc = p.src; x.hasHolo = !!p.hasHolo; x.valueAt = Date.now(); await putSilent("vault", x); }
+    const ok = p && typeof p.eur === "number" && isFinite(p.eur) && p.eur > 0 && p.eur < 1e6;
+    if (ok) {
+      // garde-fou : une variation x20 d'un coup est suspecte (bug de source), on ne l'applique pas
+      if (x.value && (p.eur > x.value * 20 || p.eur < x.value / 20)) { x.priceSuspect = p.eur; await putSilent("vault", x); return; }
+      x.value = p.eur; x.valueSrc = p.src; x.hasHolo = !!p.hasHolo; x.valueAt = Date.now(); delete x.priceSuspect;
+      await putSilent("vault", x);
+    } else if (x.value == null && p) {
+      x.hasHolo = !!p.hasHolo; await putSilent("vault", x);
+    }
   } catch (e) {}
 }
 let refreshing = false;
@@ -1052,7 +1063,7 @@ function tab(t){
     $("tab" + n).classList.toggle("hide", n !== t);
     $("nav" + n).classList.toggle("on", n === t);
   }
-  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); }
+  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); autoHealth(); }
   if (t === "Scan") fillInvSelects();
   if (t === "Sales") renderSales();
   checkBackup(); if (t === "Vault") renderBackupInfo();
