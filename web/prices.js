@@ -41,11 +41,22 @@ async function fetchPrice(ref, kind = "normal"){
   return null;
 }
 /* ---------- décote selon l'état (cartes loose) : les prix Cardmarket/TCGplayer sont des prix d'état Near Mint ---------- */
-const COND_DEFAULT = { MT: 100, NM: 100, EX: 85, GD: 70, LP: 60, PL: 45, PO: 30 };
-function condFactors(){
+const COND_DEFAULT = { MT: 100, NM: 100, EX: 85, GD: 70, LP: 60, PL: 45, PO: 20 };
+/* v27 enregistrait toute la grille : on retire les valeurs égales aux anciens défauts pour que les nouveaux s'appliquent */
+const COND_OLD = { MT: 100, NM: 100, EX: 85, GD: 70, LP: 60, PL: 45, PO: 30 };
+function condOverrides(){
   let o = {};
   try { o = JSON.parse(localStorage.getItem("condFactors") || "{}") || {}; } catch (e) {}
-  return { ...COND_DEFAULT, ...o };
+  try {
+    if (!localStorage.getItem("condMigr28")) {
+      for (const k of Object.keys(o)) if (o[k] === COND_OLD[k]) delete o[k];
+      localStorage.setItem("condFactors", JSON.stringify(o)); localStorage.setItem("condMigr28", "1");
+    }
+  } catch (e) {}
+  return o;
+}
+function condFactors(){
+  return { ...COND_DEFAULT, ...condOverrides() };
 }
 function condFactor(x){
   if (!x || !isLoose(x.grader)) return 1;
@@ -54,8 +65,8 @@ function condFactor(x){
 }
 function adjValue(x, v){ return v == null ? null : Math.round(v * condFactor(x) * 100) / 100; }
 function setCondFactor(code, val){
-  const o = condFactors(), p = parseFloat(String(val).replace(",", "."));
-  o[code] = isNaN(p) ? COND_DEFAULT[code] : Math.max(0, Math.min(200, p));
+  const o = condOverrides(), p = parseFloat(String(val).replace(",", "."));
+  if (isNaN(p) || p === COND_DEFAULT[code]) delete o[code]; else o[code] = Math.max(0, Math.min(200, p));
   try { localStorage.setItem("condFactors", JSON.stringify(o)); } catch (e) {}
   renderCondSettings(); renderValue();
   if (typeof renderVault === "function" && !$("tabVault").classList.contains("hide")) renderVault();

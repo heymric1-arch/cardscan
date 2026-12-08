@@ -182,8 +182,8 @@ def test_value_adjusted_to_condition(app):
                              await put('vault', {id:'v3', grader:'Loose', grade:'PO', name:'Manuelle', value:100, manualValue:80, qty:1, ts:Date.now()}); })()""")
     pg.click("#navVault"); pg.wait_for_timeout(600)
     body = pg.inner_text("#tabVault")
-    assert "NM 100" in body and "× 30 %" in body
-    assert app.js("Promise.all(['v1','v2','v3']).then(async ids => { const v = await all('vault'); return ids.map(i => valueOf(v.find(x => x.id === i))); })") == [30, 100, 80]
+    assert "NM 100" in body and "× 20 %" in body
+    assert app.js("Promise.all(['v1','v2','v3']).then(async ids => { const v = await all('vault'); return ids.map(i => valueOf(v.find(x => x.id === i))); })") == [20, 100, 80]
     pg.fill("#condBox input >> nth=6", "50"); pg.keyboard.press("Tab"); pg.wait_for_timeout(300)
     assert app.js("all('vault').then(v => valueOf(v.find(x => x.id === 'v1')))") == 50
 

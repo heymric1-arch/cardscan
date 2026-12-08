@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 28 — Poor à 20 %
+- Défaut de l'état Poor abaissé à 20 % du prix Near Mint (plus proche des annonces Cardmarket sur les cartes chères).
+- Seuls les pourcentages modifiés à la main sont enregistrés : les futurs changements de défauts s'appliquent automatiquement.
+
 ## 27 — Prix selon l'état
 - Les prix marché (Near Mint) sont ajustés selon l'état des cartes loose : MT/NM 100 %, EX 85 %, GD 70 %, LP 60 %, PL 45 %, PO 30 % par défaut, réglables dans Vault → Prix selon l'état.
 - Vault, total, graphique, top cartes et ventes utilisent la valeur ajustée ; une valeur saisie à la main n'est jamais modifiée.
