@@ -231,11 +231,15 @@ async function pickCand(i){
 
 /* ---------- IA Claude ---------- */
 let aiOn = false, lastImg = null, aiBusy = false;
+let hosted = false;
 async function loadConfig(){
-  try { aiOn = !!(await (await fetch("/api/config")).json()).ai; } catch (e) { aiOn = false; }
+  try { const d = await (await fetch("/api/config")).json(); aiOn = !!d.ai; hosted = !!d.hosted; } catch (e) { aiOn = false; }
+  $("keyIn").parentElement.classList.toggle("hide", hosted);
+  $("logoutBtn").classList.toggle("hide", !hosted);
   $("aiState").innerHTML = aiOn ? "✅ Activée : les cartes loose sont reconnues par l'IA (quelques centimes pour des centaines de cartes)."
-                                : "Non configurée. Colle ta clé API pour une reconnaissance bien plus fiable (toutes les cartes, même holo/full art).";
-  $("keyDel").classList.toggle("hide", !aiOn);
+                         : hosted ? "Non configurée : ajoute le secret ANTHROPIC_API_KEY dans Cloudflare (voir le guide)."
+                                  : "Non configurée. Colle ta clé API pour une reconnaissance bien plus fiable (toutes les cartes, même holo/full art).";
+  $("keyDel").classList.toggle("hide", !aiOn || hosted);
   $("slabPhotoBtn").classList.toggle("off-soft", !aiOn);
   updateRecoUI();
 }

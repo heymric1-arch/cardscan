@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "23";
+const APP_VERSION = "24";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */
@@ -23,6 +23,7 @@ window.fetch = async (url, opts) => {
   const path = String(url).replace(location.origin, "");
   try {
     const r = await _fetch(url, opts);
+    if (r.status === 401 && r.headers.get("X-CardScan-Auth") && path !== "/api/login") showLogin();
     if (r.status >= 500 && path.startsWith("/api/")) {
       let detail = ""; try { detail = (await r.clone().json()).error || ""; } catch (e) {}
       logError("api " + path.split("?")[0].slice(0, 60), "HTTP " + r.status + (detail ? " · " + detail : ""));
@@ -147,3 +148,25 @@ const del = (store, id) => { markChange(store); return tx(store, "readwrite", s 
 const clearStore = store => tx(store, "readwrite", s => s.clear());
 function norm(x){ if (!x.grader) x.grader = "PSA"; if (x.game === undefined) x.game = "Pokemon"; return x; }
 const all = async store => { const r = await tx(store, "readonly", s => s.getAll()); return store === "snapshots" || store === "sales" ? r : r.map(norm); };
+
+/* ---------- Code d'accès (version en ligne) ---------- */
+function showLogin(){
+  const l = $("login"); if (!l || !l.classList.contains("hide")) return;
+  l.classList.remove("hide"); setTimeout(() => $("loginCode").focus(), 100);
+}
+async function doLogin(){
+  const code = $("loginCode").value;
+  if (!code) return;
+  $("loginErr").textContent = "";
+  try {
+    const r = await _fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+    if (!r.ok) { $("loginErr").textContent = (await r.json()).error || "Code incorrect"; return; }
+    $("login").classList.add("hide"); $("loginCode").value = "";
+    toast("Bienvenue 👋");
+    if (typeof loadConfig === "function") loadConfig();
+  } catch (e) { $("loginErr").textContent = "Connexion impossible : vérifie ta connexion internet."; }
+}
+function logout(){
+  document.cookie = "cs_auth=; Max-Age=0; Path=/; Secure; SameSite=Strict";
+  toast("Déconnecté"); setTimeout(() => location.reload(), 600);
+}

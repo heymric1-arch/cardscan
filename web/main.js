@@ -32,3 +32,8 @@ $("cert").addEventListener("keydown", e => { if (e.key === "Enter") manualCert()
   updatePill((await all("vault")).length);
   loadConfig(); fillInvSelects(); snapshot(); checkBackup(); renderBackupInfo();
 })();
+
+/* ---------- App installable (écran d'accueil) + fonctionnement hors ligne ---------- */
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => logError("service worker", e)));
+}

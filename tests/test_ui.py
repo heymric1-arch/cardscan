@@ -3,11 +3,13 @@ Tests de bout en bout dans un vrai navigateur (Chromium), sources externes et IA
 À lancer sur un ordinateur (pas dans Termux) :
 
     pip install pytest playwright && playwright install chromium
-    pytest tests/test_ui.py -q
+    pytest tests/test_ui.py -q                          # contre server.py (version Termux)
+    CARDSCAN_TARGET=worker pytest tests/test_ui.py -q   # contre dist/worker.js (version en ligne, Node requis)
 
 Chaque test démarre sur une app vide et échoue s'il y a la moindre erreur JavaScript.
 """
 import base64
+import hashlib
 import json
 import os
 import socket
@@ -20,6 +22,8 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TARGET = os.environ.get("CARDSCAN_TARGET", "termux")
+ACCESS_CODE = "test-1234"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAF0lEQVR4nGNkYPjPwMDAxMDAwMDAAAAJWAEHgn3vRwAAAABJRU5ErkJggg==")
 
 
@@ -30,10 +34,14 @@ def server():
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     home = tempfile.mkdtemp(prefix="cardscan_ui_")
-    env = {**os.environ, "HOME": home, "CARDSCAN_PORT": str(port)}
+    env = {**os.environ, "HOME": home, "CARDSCAN_PORT": str(port), "PORT": str(port), "ACCESS_CODE": ACCESS_CODE}
     env.pop("ANTHROPIC_API_KEY", None)
-    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "server.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if TARGET == "worker":
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_worker.py")], check=True, stdout=subprocess.DEVNULL)
+        cmd = ["node", os.path.join(ROOT, "tests", "worker_dev.mjs")]
+    else:
+        cmd = [sys.executable, os.path.join(ROOT, "server.py")]
+    p = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
@@ -63,7 +71,11 @@ class App:
     """Une page de l'app avec des sources simulées. `mock(route, données)` remplace une source."""
 
     def __init__(self, browser, base):
-        self.ctx = browser.new_context(viewport={"width": 400, "height": 850}, permissions=["camera"], accept_downloads=True)
+        self.ctx = browser.new_context(viewport={"width": 400, "height": 850}, permissions=["camera"], accept_downloads=True,
+                                       service_workers="block")
+        if TARGET == "worker":   # déjà « connecté » avec le code d'accès
+            token = hashlib.sha256(("cardscan:" + ACCESS_CODE).encode()).hexdigest()
+            self.ctx.add_cookies([{"name": "cs_auth", "value": token, "url": base}])
         self.pg = self.ctx.new_page()
         self.base, self.errors, self.sent = base, [], {}
         self.pg.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -329,3 +341,27 @@ def test_error_journal_records_api_and_ai_failures(app):
     pg.click("button[onclick='clearErrLog()']")
     pg.wait_for_timeout(200)
     assert "Aucune erreur" in pg.inner_text("#errLog")
+
+
+@pytest.mark.skipif(TARGET != "worker", reason="code d'accès : version en ligne uniquement")
+def test_access_code_screen(browser, server):
+    ctx = browser.new_context(viewport={"width": 400, "height": 850}, service_workers="block")
+    pg = ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(server)
+    pg.wait_for_timeout(800)
+    assert pg.is_visible("#login")
+    pg.fill("#loginCode", "mauvais")
+    pg.click("#login >> text=Entrer")
+    pg.wait_for_timeout(900)
+    assert "incorrect" in pg.inner_text("#loginErr").lower()
+    pg.fill("#loginCode", ACCESS_CODE)
+    pg.click("#login >> text=Entrer")
+    pg.wait_for_timeout(900)
+    assert not pg.is_visible("#login")
+    pg.reload()
+    pg.wait_for_timeout(800)
+    assert not pg.is_visible("#login")          # reste connecté
+    assert not errors, errors
+    ctx.close()

@@ -3,6 +3,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Card Scan</title>
+<meta name="theme-color" content="#0b0c10">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -221,6 +226,7 @@
       <input id="keyIn" type="password" autocomplete="off" placeholder="Clé API (sk-ant-…)">
       <button class="primary" style="flex:none" onclick="saveKey()">OK</button>
     </div>
+    <button id="logoutBtn" class="ghost tiny hide" style="margin-top:8px" onclick="logout()">🔒 Se déconnecter de cet appareil</button>
     <button id="keyDel" class="ghost tiny hide" style="margin-top:8px" onclick="saveKey(true)">Retirer la clé</button>
   </div>
   <div class="card">
@@ -254,6 +260,16 @@
   <div class="sheetIn"><button class="ghost tiny sheetX" onclick="closeSheet()">✕</button><div id="sheetBody"></div></div>
 </div>
 <div id="toast" class="toast"></div>
+<div id="login" class="login hide">
+  <div class="loginBox">
+    <div class="logo" style="font-size:30px">Card<span>·</span>Scan</div>
+    <div class="mut" style="margin:6px 0 18px">Entre ton code d'accès</div>
+    <input id="loginCode" type="password" autocomplete="current-password" placeholder="Code d'accès" onkeydown="if(event.key==='Enter') doLogin()">
+    <button class="primary full" style="margin-top:12px;padding:15px" onclick="doLogin()">Entrer</button>
+    <div id="loginErr" class="err" style="margin-top:10px;min-height:18px"></div>
+    <div class="mut" style="font-size:12px">Une seule fois par appareil : il reste connecté ensuite.</div>
+  </div>
+</div>
 <div id="viewer" class="hide" onclick="this.classList.add('hide')"><img id="viewerImg"></div>
 
 <script src="core.js"></script>

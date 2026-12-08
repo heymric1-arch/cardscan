@@ -1,5 +1,13 @@
 # Historique des versions
 
+## 24 — Version en ligne (Cloudflare)
+- `cloudflare/worker.src.js` : le serveur réécrit pour Cloudflare (mêmes routes, cache + copies de secours, IA, état des sources).
+- `scripts/build_worker.py` → `dist/worker.js` : toute l'app en un fichier à coller dans Cloudflare.
+- Code d'accès personnel (cookie sécurisé, une fois par appareil), bouton de déconnexion.
+- App installable sur l'écran d'accueil (icône, plein écran) et ouverture hors ligne.
+- Tests : `tests/test_worker.mjs` (7) + la suite navigateur relancée contre la version en ligne.
+- Guide : `docs/CLOUDFLARE.md`.
+
 ## 23 — Fiabilité du code
 - Code découpé par thème (`web/core.js`, `prices.js`, `recognition.js`, `scan.js`, `vault.js`, `backup.js`, `main.js`, + `library.js`, `portfolio.js`, `sales.js`), comportement inchangé.
 - Tests automatiques : `tests/test_server.py` (14 tests, lançables dans Termux) et `tests/test_ui.py` (13 parcours complets dans un navigateur, sur ordinateur).

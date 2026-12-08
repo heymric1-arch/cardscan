@@ -1,5 +1,7 @@
 # Card Scan
 
+> **Version en ligne (sans Termux)** : voir [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md) — fichier à installer : `dist/worker.js`.
+
 App perso pour cartes à collectionner (Pokémon, One Piece, Riftbound…) :
 scan des slabs gradés (PSA, CGC, BGS, PCA…), reconnaissance des cartes loose par IA,
 liens ventes réussies eBay / Cardmarket, Vault de collection avec photos.
@@ -49,6 +51,8 @@ scripts/               installation Termux et widget
 python -m unittest discover -s tests -p "test_server.py"     # serveur (marche aussi dans Termux)
 pip install pytest playwright && playwright install chromium
 pytest tests/test_ui.py -q                                    # parcours complets (sur ordinateur)
+node --test tests/test_worker.mjs                             # version en ligne
+CARDSCAN_TARGET=worker pytest tests/test_ui.py -q             # parcours complets sur la version en ligne
 ```
 
 ## Données
