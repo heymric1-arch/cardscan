@@ -43,7 +43,7 @@ def ttl_for(path):
     return 6 * 3600 if re.search(r"/cards/[^?]+$|/card/", path) else 24 * 3600
 
 
-TCG_PATH = re.compile(r"^/api/tcgdex/((?:fr|en|ja)/(?:cards|sets)(?:/[\w.\-]+)?)(\?[^#]*)?$")
+TCG_PATH = re.compile(r"^/api/tcgdex/((?:fr|en|ja)/(?:cards|sets|series)(?:/[\w.\-]+)?)(\?[^#]*)?$")
 
 
 def tcgdex(path_qs):
@@ -64,7 +64,7 @@ def tcgdex(path_qs):
         return 502, json.dumps({"error": "Connexion TCGdex impossible : " + str(e)}).encode()
 
 
-OP_PATH = re.compile(r"^/api/optcg/((?:sets|decks|promos)/card/[A-Z0-9\-]+/|allSetCards/|allSTCards/)$")
+OP_PATH = re.compile(r"^/api/optcg/((?:sets|decks|promos)/card/[A-Z0-9\-]+/|(?:sets|decks)/[A-Za-z0-9\-]+/|allSetCards/|allSTCards/|allSets/|allDecks/)$")
 
 
 def optcg(path):

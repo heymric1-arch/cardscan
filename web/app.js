@@ -976,11 +976,13 @@ function importData(input){
 
 /* ---------- Onglets ---------- */
 function tab(t){
-  for (const n of ["Scan", "Vault"]) {
+  for (const n of ["Scan", "Lib", "Vault"]) {
     $("tab" + n).classList.toggle("hide", n !== t);
     $("nav" + n).classList.toggle("on", n === t);
   }
   if (t === "Vault") { renderVault().then(() => refreshPrices(false)); }
+  if (t === "Lib") { if (!lib.stack.length) libOpen(); else libRender(); }
+  window.scrollTo(0, 0);
   if (scanning && t !== "Scan") stopScan();
   if (camStream && t !== "Scan") closeCam();
 }

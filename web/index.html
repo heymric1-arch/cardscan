@@ -122,6 +122,15 @@
   </div>
 </section>
 
+<!-- ====================== BIBLIOTHÈQUE ====================== -->
+<section id="tabLib" class="hide">
+  <header>
+    <div><div class="logo">Biblio<span>thèque</span></div><div class="sub">Toutes les cartes & tes mastersets</div></div>
+  </header>
+  <div id="libControls"></div>
+  <div id="libBody"></div>
+</section>
+
 <!-- ====================== VAULT ====================== -->
 <section id="tabVault" class="hide">
   <header>
@@ -162,11 +171,16 @@
 
 </main>
 <nav>
-  <button id="navScan" class="on" onclick="tab('Scan')">📷 Scanner</button>
+  <button id="navScan" class="on" onclick="tab('Scan')">📷 Scan</button>
+  <button id="navLib" onclick="tab('Lib')">📚 Biblio</button>
   <button id="navVault" onclick="tab('Vault')">🗃 Vault</button>
 </nav>
+<div id="sheet" class="sheet hide" onclick="if(event.target===this) closeSheet()">
+  <div class="sheetIn"><button class="ghost tiny sheetX" onclick="closeSheet()">✕</button><div id="sheetBody"></div></div>
+</div>
 <div id="toast" class="toast"></div>
 <div id="viewer" class="hide" onclick="this.classList.add('hide')"><img id="viewerImg"></div>
 
 <script src="app.js"></script>
+<script src="library.js"></script>
 </body></html>
