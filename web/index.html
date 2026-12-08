@@ -58,6 +58,10 @@
       <button class="primary" onclick="captureCam()">📸 Capturer</button>
       <button style="flex:none" onclick="closeCam(); $('photoInput').click()">🖼 Galerie</button>
     </div>
+    <button class="full" style="margin-top:8px" onclick="nativeCam()">📷 Appareil photo du téléphone (meilleure qualité)</button>
+    <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px">
+      <input type="checkbox" id="nativeChk" onchange="setNative(this.checked)" style="width:auto"> Toujours ouvrir l'appareil photo du téléphone
+    </label>
   </div>
   <div id="msg"></div>
 
@@ -72,6 +76,7 @@
     <div class="window" id="photoWrap"></div>
   </div>
   <input id="photoInput" type="file" accept="image/*" class="hide" onchange="photoFromFile(this)">
+  <input id="nativeInput" type="file" accept="image/*" capture="environment" class="hide" onchange="photoFromFile(this)">
 
   <div class="card hide" id="recoCard">
     <div class="sectionT">🤖 Reconnaissance <span id="recoMode" style="font-weight:400;font-size:12px;margin-left:auto"></span></div>
@@ -228,6 +233,9 @@
     </div>
     <button id="logoutBtn" class="ghost tiny hide" style="margin-top:8px" onclick="logout()">🔒 Se déconnecter de cet appareil</button>
     <button id="keyDel" class="ghost tiny hide" style="margin-top:8px" onclick="saveKey(true)">Retirer la clé</button>
+    <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px">
+      <input type="checkbox" id="nativeChk2" onchange="setNative(this.checked)" style="width:auto"> 📷 Photos avec l'appareil photo du téléphone (meilleure qualité)
+    </label>
   </div>
   <div class="card">
     <div class="title">💾 Sauvegarde</div>

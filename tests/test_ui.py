@@ -175,6 +175,33 @@ def test_slab_from_gallery_reads_label(app, img_file):
     assert pg.input_value("#grade") == "10 Pristine" and pg.input_value("#cert") == "4340250001"
 
 
+def test_phone_camera_option(app, img_file):
+    app.mock("**/api/identify", {"game": "Pokemon", "name": "Mew-EX", "number": "120/124", "language": "FR", "confidence": 0.95})
+    app.mock("**/api/tcgdex/**", [])
+    pg = app.open()
+    pg.click("button.chip:has-text('Loose')")
+    # 1) bouton dans la caméra intégrée → ouvre l'appareil photo du téléphone (input capture)
+    app.js("openCam()")
+    pg.wait_for_selector("#camBox:not(.hide)")
+    with pg.expect_file_chooser() as fc:
+        pg.click("text=Appareil photo du téléphone")
+    assert fc.value.element.get_attribute("capture") == "environment"
+    assert pg.is_hidden("#camBox")
+    fc.value.set_files(img_file)
+    pg.wait_for_timeout(1200)
+    assert "Mew-EX" in pg.input_value("#name")
+    # 2) option « toujours » : l'appareil photo du téléphone s'ouvre directement
+    app.js("setNative(true)")
+    with pg.expect_file_chooser() as fc:
+        app.js("openCam()")
+    assert fc.value.element.get_attribute("id") == "nativeInput"
+    assert pg.is_checked("#nativeChk2")
+    # 3) page rechargée pendant la photo → message
+    pg.evaluate("sessionStorage.setItem('pendingCam', JSON.stringify({mode:'card', t: Date.now()}))")
+    pg.reload(); pg.wait_for_timeout(800)
+    assert "recharg" in pg.inner_text("body")
+
+
 def test_library_cards_and_mastersets(app):
     app.mock("**/api/tcgdex/**", lambda r: {
         "fr/series": [{"id": "bw", "name": "Noir & Blanc"}],

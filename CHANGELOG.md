@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 25 — Appareil photo du téléphone
+- Bouton « 📷 Appareil photo du téléphone » dans la caméra : pleine résolution, autofocus et HDR natifs (meilleur pour l'IA).
+- Option « Toujours ouvrir l'appareil photo du téléphone » (caméra ou Vault → IA Claude).
+- Si Android recharge la page pendant la prise de vue, un message invite à reprendre la photo.
+
 ## 24 — Version en ligne (Cloudflare)
 - `cloudflare/worker.src.js` : le serveur réécrit pour Cloudflare (mêmes routes, cache + copies de secours, IA, état des sources).
 - `scripts/build_worker.py` → `dist/worker.js` : toute l'app en un fichier à coller dans Cloudflare.

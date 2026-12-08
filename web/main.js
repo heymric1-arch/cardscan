@@ -30,7 +30,7 @@ $("cert").addEventListener("keydown", e => { if (e.key === "Enter") manualCert()
   } catch (e) {}
   fillForm(); renderHist();
   updatePill((await all("vault")).length);
-  loadConfig(); fillInvSelects(); snapshot(); checkBackup(); renderBackupInfo();
+  loadConfig(); fillInvSelects(); snapshot(); checkBackup(); renderBackupInfo(); checkPendingCam(); syncNative();
 })();
 
 /* ---------- App installable (écran d'accueil) + fonctionnement hors ligne ---------- */

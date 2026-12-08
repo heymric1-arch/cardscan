@@ -120,8 +120,25 @@ function openSlabCam(){
   if (!aiOn) { toast("Ajoute d'abord ta clé IA (Vault → ⚙️ IA Claude)"); return; }
   camMode = "slab"; openCam(true);
 }
+/* appareil photo natif du téléphone : pleine résolution, autofocus et HDR du téléphone */
+function useNative(){ try { return localStorage.getItem("nativeCam") === "1"; } catch (e) { return false; } }
+function setNative(on){ try { localStorage.setItem("nativeCam", on ? "1" : "0"); } catch (e) {} syncNative(); if (on) toast("L'appareil photo du téléphone s'ouvrira directement"); }
+function syncNative(){ for (const id of ["nativeChk", "nativeChk2"]) { const c = $(id); if (c) c.checked = useNative(); } }
+function nativeCam(){
+  closeCam();
+  try { sessionStorage.setItem("pendingCam", JSON.stringify({ mode: camMode, t: Date.now() })); } catch (e) {}
+  $("nativeInput").click();
+}
+function checkPendingCam(){      // Android a pu recharger la page pendant la prise de vue
+  try {
+    const p = JSON.parse(sessionStorage.getItem("pendingCam") || "null");
+    sessionStorage.removeItem("pendingCam");
+    if (p && Date.now() - p.t < 10 * 60e3) toast("Le téléphone a rechargé la page pendant la photo : reprends-la (ou utilise 📸 Capturer)");
+  } catch (e) {}
+}
 async function openCam(keepMode){
   if (keepMode !== true) camMode = "card";
+  if (useNative()) { nativeCam(); return; }
   $("camBox").classList.toggle("slab", camMode === "slab");
   $("camBox").classList.toggle("sealed", camMode === "sealed");
   $("camHint").textContent = camMode === "sealed" ? "Cadre tous les produits scellés · bien éclairés, de face"
@@ -142,6 +159,7 @@ async function openCam(keepMode){
   const caps = track.getCapabilities ? track.getCapabilities() : {};
   try { if ((caps.focusMode || []).includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
   $("torchBtn").classList.toggle("hide", !caps.torch); $("torchBtn").classList.remove("on");
+  syncNative();
 }
 let torchOn = false;
 async function toggleTorch(){
@@ -218,6 +236,7 @@ async function captureCam(){
 }
 function viewPhoto(src){ if (!src) return; $("viewerImg").src = src; $("viewer").classList.remove("hide"); }
 function photoFromFile(input){
+  try { sessionStorage.removeItem("pendingCam"); } catch (e) {}
   const f = input.files && input.files[0]; if (!f) return;
   const img = new Image();
   img.onload = () => handleImage(img);
