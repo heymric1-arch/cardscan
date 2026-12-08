@@ -1,0 +1,331 @@
+"""
+Tests de bout en bout dans un vrai navigateur (Chromium), sources externes et IA simulées.
+À lancer sur un ordinateur (pas dans Termux) :
+
+    pip install pytest playwright && playwright install chromium
+    pytest tests/test_ui.py -q
+
+Chaque test démarre sur une app vide et échoue s'il y a la moindre erreur JavaScript.
+"""
+import base64
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAF0lEQVR4nGNkYPjPwMDAxMDAwMDAAAAJWAEHgn3vRwAAAABJRU5ErkJggg==")
+
+
+# ---------------------------------------------------------------- infrastructure
+@pytest.fixture(scope="session")
+def server():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    home = tempfile.mkdtemp(prefix="cardscan_ui_")
+    env = {**os.environ, "HOME": home, "CARDSCAN_PORT": str(port)}
+    env.pop("ANTHROPIC_API_KEY", None)
+    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "server.py")], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    yield f"http://127.0.0.1:{port}"
+    p.terminate()
+
+
+@pytest.fixture(scope="session")
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def img_file(tmp_path):
+    f = tmp_path / "photo.png"
+    f.write_bytes(PNG)
+    return str(f)
+
+
+class App:
+    """Une page de l'app avec des sources simulées. `mock(route, données)` remplace une source."""
+
+    def __init__(self, browser, base):
+        self.ctx = browser.new_context(viewport={"width": 400, "height": 850}, permissions=["camera"], accept_downloads=True)
+        self.pg = self.ctx.new_page()
+        self.base, self.errors, self.sent = base, [], {}
+        self.pg.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.pg.on("dialog", lambda d: d.accept(d.default_value or ""))
+        # par défaut : rien ne sort sur internet
+        self.pg.route("https://**", lambda r: r.abort())
+        self.mock("**/api/fx", {"USD_EUR": 0.86})
+        self.mock("**/api/health", {"checks": [], "stale": {}, "at": int(time.time() * 1000)})
+        self.mock("**/api/config", {"ai": True})
+
+    def mock(self, pattern, data, status=200):
+        def handler(route):
+            self.sent[pattern] = route.request.post_data
+            body = data(route.request) if callable(data) else data
+            route.fulfill(status=status, body=json.dumps(body), content_type="application/json")
+        self.pg.route(pattern, handler)
+
+    def open(self):
+        self.pg.goto(self.base)
+        self.pg.wait_for_timeout(600)
+        return self.pg
+
+    def js(self, expr):
+        return self.pg.evaluate(expr)
+
+    def vault(self):
+        return self.js("all('vault')")
+
+    def close(self):
+        assert not self.errors, "Erreurs JavaScript : %s" % self.errors
+        self.ctx.close()
+
+
+@pytest.fixture
+def app(browser, server):
+    a = App(browser, server)
+    yield a
+    a.close()
+
+
+# ---------------------------------------------------------------- scénarios
+def test_every_tab_loads_without_error(app):
+    pg = app.open()
+    for t in ("Lib", "Vault", "Sales", "Scan"):
+        pg.click(f"#nav{t}")
+        pg.wait_for_timeout(300)
+        assert pg.is_visible(f"#tab{t}")
+
+
+def test_graded_card_by_cert_then_vault(app):
+    pg = app.open()
+    pg.click("button.chip:has-text('PSA')")
+    pg.fill("#cert", "163915895")
+    pg.click("text=OK")
+    pg.wait_for_timeout(400)
+    assert "psacard.com/cert/163915895" in pg.get_attribute("#certLink", "href")
+    pg.fill("#name", "Amphinobi 028/055")
+    pg.wait_for_timeout(700)
+    assert "LH_Sold=1" in pg.get_attribute("#ebayFr", "href")
+    pg.fill("#price", "120")
+    pg.click("#addBtn")
+    pg.wait_for_timeout(400)
+    v = app.vault()
+    assert v[0]["cert"] == "163915895" and v[0]["price"] == 120 and v[0]["inv"] == "Principal"
+
+
+def test_ai_loose_card_versions_and_price(app):
+    app.mock("**/api/identify", {"game": "Pokemon", "name": "Mew-EX", "number": "120/124", "language": "FR", "confidence": 0.95})
+    app.mock("**/api/tcgdex/**", lambda r: (
+        [{"id": "bw6", "name": "Dragons Exaltés", "cardCount": {"total": 128, "official": 124}}] if r.url.endswith("/sets")
+        else {"pricing": {"cardmarket": {"trend": 500}}} if "/cards/bw6-120" in r.url
+        else [{"id": "bw6-120", "localId": "120", "name": "Mew-EX", "image": ""}]))
+    pg = app.open()
+    pg.click("button.chip:has-text('Loose')")
+    app.js("""(async () => { newCurrent(''); cur.saved=false; fillForm(); const c=document.createElement('canvas'); c.width=60;c.height=84;
+              const img=new Image(); img.src=c.toDataURL(); await img.decode(); lastImg=img; await identifyAI(img); })()""")
+    pg.wait_for_timeout(1200)
+    assert "Mew-EX 120/124" in pg.input_value("#name")
+    assert "500" in pg.inner_text("#valueBox")
+    pg.click("#addBtn")
+    pg.wait_for_timeout(400)
+    v = app.vault()[0]
+    assert v["ref"]["id"] == "bw6-120" and v["value"] == 500
+
+
+def test_slab_from_gallery_reads_label(app, img_file):
+    app.mock("**/api/identify", {"grader": "CGC", "grade": "10", "grade_label": "PRISTINE", "cert": "4340250001",
+                                 "game": "Pokemon", "name": "Dracaufeu", "number": "4/102", "language": "FR", "confidence": 0.9})
+    pg = app.open()
+    pg.click("button.chip:has-text('PSA')")
+    with pg.expect_file_chooser() as fc:
+        pg.click("text=Choisir une photo de la galerie")
+    fc.value.set_files(img_file)
+    pg.wait_for_timeout(1500)
+    assert json.loads(app.sent["**/api/identify"])["mode"] == "slab"
+    assert pg.inner_text("#graderChips .chip.on").startswith("CGC")
+    assert pg.input_value("#grade") == "10 Pristine" and pg.input_value("#cert") == "4340250001"
+
+
+def test_library_cards_and_mastersets(app):
+    app.mock("**/api/tcgdex/**", lambda r: {
+        "fr/series": [{"id": "bw", "name": "Noir & Blanc"}],
+        "fr/series/bw": {"name": "Noir & Blanc", "sets": [{"id": "bw6", "name": "Dragons Exaltés", "cardCount": {"total": 3, "official": 3}}]},
+        "fr/sets/bw6": {"name": "Dragons Exaltés", "cardCount": {"total": 3, "official": 3},
+                        "cards": [{"id": "bw6-%d" % i, "localId": str(i), "name": "Carte %d" % i, "image": ""} for i in (1, 2, 3)]},
+    }.get(r.url.split("/api/tcgdex/")[1], {"pricing": {"cardmarket": {"trend": 2}}}))
+    pg = app.open()
+    pg.click("#navLib")
+    pg.wait_for_timeout(400)
+    pg.click("text=Noir & Blanc")
+    pg.wait_for_timeout(400)
+    pg.click("text=Dragons Exaltés")
+    pg.wait_for_timeout(400)
+    pg.click(".lc >> nth=1")
+    pg.wait_for_timeout(400)
+    pg.click("#sheetBody >> text=＋ Ajouter au Vault")
+    pg.wait_for_timeout(500)
+    assert "1/3" in pg.inner_text(".libHead")
+    assert pg.locator(".lc.own").count() == 1
+
+
+def test_library_sealed_catalogue(app):
+    app.mock("**/api/sealed/groups/**", {"cat": 3, "groups": [{"id": 1, "name": "SV: Prismatic Evolutions", "abbr": "PRE", "date": "2025-01-17"}]})
+    app.mock("**/api/sealed/3/1", [{"id": 1, "name": "Prismatic Evolutions Elite Trainer Box", "img": "", "url": "", "usd": 100}])
+    pg = app.open()
+    pg.click("#navLib")
+    pg.click("#libControls >> text=📦 Scellé")
+    pg.wait_for_timeout(500)
+    pg.click("text=SV: Prismatic Evolutions")
+    pg.wait_for_timeout(500)
+    pg.click(".sc >> nth=0")
+    pg.wait_for_timeout(300)
+    assert pg.input_value("#lsType") == "ETB"
+    pg.click("#sheetBody >> text=＋ Ajouter au Vault")
+    pg.wait_for_timeout(400)
+    v = app.vault()[0]
+    assert v["grader"] == "Sealed" and v["ref"]["src"] == "tcgcsv" and abs(v["value"] - 86) < 0.01
+
+
+def test_sealed_ai_scan_search_keywords(app, img_file):
+    app.mock("**/api/identify", {"items": [
+        {"name": "Display Écarlate et Violet – Évolutions Prismatiques", "type": "Display", "game": "Pokemon",
+         "set": "Évolutions Prismatiques", "set_en": "Prismatic Evolutions", "search": "Display Évolutions Prismatiques FR", "language": "FR", "quantity": 2, "confidence": 0.9}]})
+    pg = app.open()
+    pg.click("#navVault")
+    pg.click("text=＋ 📦 Scellé")
+    with pg.expect_file_chooser() as fc:
+        pg.click("#sheetBody >> text=🖼 Galerie")
+    fc.value.set_files(img_file)
+    pg.wait_for_timeout(1500)
+    assert "Booster%20Box" in app.js("sealedCM(0)")
+    assert "Display%20%C3%89volutions%20Prismatiques%20FR" in app.js("sealedEbay(0)")
+    pg.click("#sealAddAll")
+    pg.wait_for_timeout(500)
+    assert app.vault()[0]["qty"] == 2
+
+
+def test_vault_chart_inventories_and_manual_value(app):
+    pg = app.open()
+    app.js("""(async () => {
+      await put('vault',{id:'v1',grader:'PSA',cert:'1',name:'Dracaufeu',grade:'9',price:400,manualValue:650,added:2,qty:1});
+      for (let i=10;i>=1;i--){ const d=new Date(Date.now()-i*864e5);
+        await put('snapshots',{day:dayStr(d),value:500+i,paid:400}); } })()""")
+    pg.click("#navVault")
+    pg.wait_for_timeout(800)
+    assert pg.locator("#chartBox svg").count() == 1
+    assert "650" in pg.inner_text("#vValue")
+    pg.click("#invChips >> text=＋")          # le dialogue répond « » → rien créé
+    app.js("saveInvs(['Principal','À vendre']); renderVault()")
+    pg.wait_for_timeout(300)
+    pg.locator(".vcard select.kind").first.select_option("À vendre")
+    pg.wait_for_timeout(300)
+    assert app.vault()[0]["inv"] == "À vendre"
+
+
+def test_sales_by_scan_search_and_undo(app):
+    pg = app.open()
+    app.js("""(async () => {
+      await put('vault',{id:'v1',grader:'PSA',cert:'163915895',name:'Amphinobi',grade:'10',price:120,added:1,qty:1});
+      await put('vault',{id:'v2',grader:'Sealed',name:'Booster Règne Delta',grade:'Booster',price:5,added:2,qty:10}); })()""")
+    pg.click("#navSales")
+    pg.click("text=📷 Scanner la carte")
+    pg.click("button.chip:has-text('PSA')")
+    pg.fill("#cert", "163915895")
+    pg.click("text=OK")
+    pg.wait_for_timeout(900)
+    pg.fill("#salePrice", "200")
+    pg.click("text=✅ Vendu !")
+    pg.wait_for_timeout(500)
+    pg.click("#navSales")
+    pg.fill("#saleQ", "règne")
+    pg.wait_for_timeout(400)
+    pg.click("#saleResults .item")
+    pg.fill("#saleQty", "4")
+    pg.fill("#salePrice", "30")
+    pg.click("text=✅ Vendu !")
+    pg.wait_for_timeout(500)
+    assert [(x["name"], x["qty"]) for x in app.vault()] == [("Booster Règne Delta", 6)]
+    assert "+90" in pg.inner_text("#sProfit")
+    pg.locator("#salesList .item", has_text="Amphinobi").locator(".del").click()
+    pg.wait_for_timeout(500)
+    assert len(app.vault()) == 2
+
+
+def test_backup_reminder_and_export(app):
+    pg = app.open()
+    assert not pg.is_visible("#backupBanner")
+    app.js("put('vault',{id:'v1',grader:'Loose',name:'Test',grade:'NM',added:1,qty:1})")
+    pg.click("#navVault")
+    pg.wait_for_timeout(400)
+    assert pg.is_visible("#backupBanner")
+    with pg.expect_download() as dl:
+        pg.click("#backupBanner >> text=💾 Sauvegarder")
+    data = json.loads(open(dl.value.path()).read())
+    assert data["vault"][0]["name"] == "Test" and "sales" in data
+    assert not pg.is_visible("#backupBanner")
+
+
+def test_prices_never_erased_and_suspect_jump_ignored(app):
+    prices = {"v": {"name": "Mew-EX"}}
+    app.mock("**/api/tcgdex/**", lambda r: prices["v"])
+    pg = app.open()
+    app.js("""put('vault',{id:'v1',grader:'Loose',name:'Mew-EX',grade:'NM',price:300,value:500,valueAt:1,
+              ref:{src:'tcgdex',lang:'fr',id:'bw6-120'},added:1,qty:1})""")
+    app.js("refreshPrices(true)")
+    pg.wait_for_timeout(800)
+    assert app.vault()[0]["value"] == 500
+    prices["v"] = {"pricing": {"cardmarket": {"trend": 25000}}}
+    app.js("refreshPrices(true)")
+    pg.wait_for_timeout(800)
+    assert app.vault()[0]["value"] == 500 and app.vault()[0]["priceSuspect"] == 25000
+    prices["v"] = {"pricing": {"cardmarket": {"trend": 520}}}
+    app.js("refreshPrices(true)")
+    pg.wait_for_timeout(800)
+    assert app.vault()[0]["value"] == 520
+
+
+def test_old_database_is_upgraded(app):
+    pg = app.pg
+    pg.goto(app.base + "/nothing")
+    pg.evaluate("""() => new Promise(res => { const r=indexedDB.open('psaScanner',1);
+      r.onupgradeneeded=()=>{const d=r.result; d.createObjectStore('history',{keyPath:'id'}); d.createObjectStore('vault',{keyPath:'id'});};
+      r.onsuccess=()=>{const t=r.result.transaction('vault','readwrite'); t.objectStore('vault').put({id:'old',cert:'1',name:'Ancienne',grade:'9',added:1});
+        t.oncomplete=()=>{r.result.close();res();};}; })""")
+    app.open()
+    v = app.vault()
+    assert v[0]["name"] == "Ancienne" and v[0]["grader"] == "PSA"
+    assert app.js("all('sales')") == []
+
+
+def test_error_journal_records_api_and_ai_failures(app):
+    app.mock("**/api/identify", {"error": "Service saturé"}, status=529)
+    pg = app.open()
+    pg.click("button.chip:has-text('Loose')")
+    app.js("""(async () => { newCurrent(''); fillForm(); const c=document.createElement('canvas'); c.width=10;c.height=14;
+              const img=new Image(); img.src=c.toDataURL(); await img.decode(); await identifyAI(img); })()""")
+    pg.wait_for_timeout(800)
+    app.js("logError('test', new Error('boum'))")
+    pg.click("#navVault")
+    pg.wait_for_timeout(300)
+    log = pg.inner_text("#errLog")
+    assert "boum" in log and "/api/identify" in log and "Service saturé" in log and "IA carte" in log
+    pg.click("button[onclick='clearErrLog()']")
+    pg.wait_for_timeout(200)
+    assert "Aucune erreur" in pg.inner_text("#errLog")

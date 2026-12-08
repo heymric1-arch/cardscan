@@ -294,3 +294,7 @@ nav button { padding:12px 2px; font-size:12px; }
 .hrow:last-of-type { border-bottom:0; }
 .hrow .mut { font-size:12px; text-align:right; }
 .healthWarn { background:rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.4); color:#fde68a; border-radius:14px; padding:10px 12px; font-size:13px; margin-bottom:10px; }
+
+/* v23 : journal des erreurs */
+.elog { font-size:12px; padding:7px 0; border-bottom:1px solid var(--line); word-break:break-word; }
+.elog:last-child { border-bottom:0; }

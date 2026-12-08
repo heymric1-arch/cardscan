@@ -209,6 +209,12 @@
     <div id="healthBox" style="margin-top:8px"><div class="mut">Pas encore vérifié.</div></div>
   </div>
   <div class="card">
+    <div class="head"><div class="title">🐞 Journal des erreurs</div>
+      <div><button class="ghost tiny" onclick="copyErrLog()">Copier</button> <button class="ghost tiny" onclick="clearErrLog()">Vider</button></div></div>
+    <div class="mut" style="font-size:12px">Si quelque chose ne marche pas : appuie sur Copier et colle le texte dans la conversation.</div>
+    <div id="errLog" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
     <div class="title">⚙️ IA Claude</div>
     <div class="mut" id="aiState">Vérification…</div>
     <div class="row" style="margin-top:10px">
@@ -250,8 +256,14 @@
 <div id="toast" class="toast"></div>
 <div id="viewer" class="hide" onclick="this.classList.add('hide')"><img id="viewerImg"></div>
 
-<script src="app.js"></script>
+<script src="core.js"></script>
+<script src="prices.js"></script>
+<script src="recognition.js"></script>
+<script src="scan.js"></script>
+<script src="vault.js"></script>
+<script src="backup.js"></script>
 <script src="library.js"></script>
 <script src="portfolio.js"></script>
 <script src="sales.js"></script>
+<script src="main.js"></script>
 </body></html>

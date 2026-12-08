@@ -31,11 +31,24 @@ Ou avec le widget **Termux:Widget** → `Card-Scan`.
 ## Structure
 
 ```
-server.py        serveur local + relais API (PSA, TCGdex, optcgapi, Claude)
-web/index.html   page de l'app
-web/style.css    design
-web/app.js       logique (scan, reconnaissance, historique, Vault)
-scripts/         installation Termux et widget
+server.py              serveur local, relais des sources (TCGdex, optcgapi, tcgcsv, Claude), copies de secours
+web/index.html         page de l'app            web/style.css   design
+web/core.js            outils, gradations, base locale, journal des erreurs
+web/prices.js          prix                     web/recognition.js  lecture gratuite + IA
+web/scan.js            écran de scan, caméra    web/vault.js        Vault
+web/backup.js          sauvegarde               web/library.js      bibliothèque
+web/portfolio.js       graphique, inventaires, scellé, état des sources
+web/sales.js           ventes                   web/main.js         onglets et démarrage
+tests/                 tests automatiques
+scripts/               installation Termux et widget
+```
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -p "test_server.py"     # serveur (marche aussi dans Termux)
+pip install pytest playwright && playwright install chromium
+pytest tests/test_ui.py -q                                    # parcours complets (sur ordinateur)
 ```
 
 ## Données

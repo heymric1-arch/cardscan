@@ -190,6 +190,7 @@ async function identifySealed(img){
       cmSearch: cleanQuery([x.set_en || x.set, TYPE_EN[x.type] || ""].filter(Boolean).join(" ")) }));
     renderSealedFound();
   } catch (e) {
+    logError("IA scellé", e);
     $("sheetBody").innerHTML = `<div class="title">✨ Analyse du scellé</div><div class="card err">IA : ${esc(e.message)}</div>
       <button class="ghost tiny" onclick="openSealedScan()">Réessayer</button>`;
   }

@@ -1,0 +1,40 @@
+# Historique des versions
+
+## 23 — Fiabilité du code
+- Code découpé par thème (`web/core.js`, `prices.js`, `recognition.js`, `scan.js`, `vault.js`, `backup.js`, `main.js`, + `library.js`, `portfolio.js`, `sales.js`), comportement inchangé.
+- Tests automatiques : `tests/test_server.py` (14 tests, lançables dans Termux) et `tests/test_ui.py` (13 parcours complets dans un navigateur, sur ordinateur).
+- Journal des erreurs (🐞 dans le Vault) avec bouton « Copier ».
+- Bug corrigé : dans la bibliothèque, une réponse lente d'une ancienne vue pouvait écraser la vue affichée.
+
+## 22 — Protection des sources externes
+- Copies de secours des dernières réponses valides (TCGdex, optcgapi, tcgcsv, taux $→€).
+- Un prix connu n'est jamais effacé ; variation ×20 ignorée et signalée.
+- Panneau « 🩺 État des sources », test automatique quotidien, bandeau d'alerte.
+- IA : remplacement automatique d'un modèle retiré.
+
+## 21 — Rappel de sauvegarde
+- Bandeau de rappel, fréquence réglable, envoi de la sauvegarde (Drive, mail…).
+
+## 20 — Ventes
+- Vendre par scan, par recherche ou depuis le Vault ; quantité vendue ; annulation.
+- Chiffre d'affaires, bénéfice, marge, CA mois par mois.
+
+## 19 — Scellé dans la bibliothèque
+- Catalogue TCGplayer (via tcgcsv) : Pokémon EN/JP, One Piece, Riftbound, avec prix.
+
+## 18 — Recherches eBay / Cardmarket du scellé
+- Mots-clés courts pour eBay, noms anglais pour Cardmarket, liens dans le Vault.
+
+## 17 — Scan IA du scellé et dates
+- Plusieurs produits scellés reconnus sur une photo ; date d'achat et date d'ajout.
+
+## 16 — Portfolio
+- Graphique d'évolution (7J → MAX), cartes les plus chères, inventaires, scellé manuel.
+
+## 15 — Bibliothèque et mastersets
+- Séries / extensions / cartes FR, EN, JP (Pokémon) et One Piece ; progression par set.
+
+## 14 — Dalle depuis la galerie
+## 13 — Photo de dalle lue par l'IA
+## 12 — Prix Cardmarket, choix de version, valeur du Vault
+## 11 — App découpée en plusieurs fichiers, installation par zip et `cardscan-maj`

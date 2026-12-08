@@ -42,8 +42,9 @@ function libControls(){
 function libGame(g){ lib.game = g; lib.stack = []; libOpen(); }
 function libLang(l){ lib.lang = l; lib.stack = []; libOpen(); }
 function libBack(){ lib.stack.pop(); libRender(); }
+function libTop(){ return lib.stack[lib.stack.length - 1]; }       // vue affichée : une réponse lente d'une ancienne vue est ignorée
 function libLoading(t){ $("libBody").innerHTML = `<div class="card mut"><span class="spin"></span>${esc(t)}</div>`; }
-function libError(e){ $("libBody").innerHTML = `<div class="card err">Chargement impossible : ${esc(e.message || e)}<br><button class="ghost tiny" style="margin-top:8px" onclick="libRender()">Réessayer</button></div>`; }
+function libErrorShow(e){ $("libBody").innerHTML = `<div class="card err">Chargement impossible : ${esc(e.message || e)}<br><button class="ghost tiny" style="margin-top:8px" onclick="libRender()">Réessayer</button></div>`; }
 
 function libKind(k){ lib.kind = k; lib.stack = []; libOpen(); }
 function libSGame(g){ lib.sgame = g; lib.stack = []; libOpen(); }
@@ -54,6 +55,7 @@ async function libOpen(){
 async function libRender(){
   $("libControls").innerHTML = libControls();
   const top = lib.stack[lib.stack.length - 1];
+  const libError = e => { if (libTop() === top) libErrorShow(e); };
   try {
     if (top.v === "series") return await libSeries();
     if (top.v === "sets") return await libSets(top.id, top.name);
@@ -77,11 +79,13 @@ function progressRow(owned, total, value, onclick, logo, name, sub){
 
 /* ---------- Pokémon ---------- */
 async function libSeries(){
+  const me = libTop();
   libLoading("Chargement des séries…");
   const series = await tcg(lib.lang + "/series");
   const owned = await ownedIndex();
   const mineSets = new Set([...owned.keys()].filter(k => k.startsWith("pk:")).map(k => k.slice(3).replace(/-[^-]+$/, "")));
   const list = series.slice().reverse();
+  if (libTop() !== me) return;
   $("libBody").innerHTML = libHeader("Pokémon · séries", "Touche une série pour voir ses extensions") +
     `<div class="card">${list.map(s => `
       <div class="setRow" onclick="lib.stack.push({v:'sets', id:'${esc(s.id)}', name:${esc(JSON.stringify(s.name))}}); libRender()">
@@ -90,6 +94,7 @@ async function libSeries(){
   if (lib.mineOnly) {          // vue « mes mastersets » : directement les sets possédés, toutes séries confondues
     const sets = await getSets(lib.lang);
     const mine = [...mineSets].map(id => sets[id]).filter(Boolean);
+    if (libTop() !== me) return;
     $("libBody").innerHTML = libHeader("Mes mastersets", mine.length + " set(s) commencé(s)") +
       (mine.length ? `<div class="card">${mine.map(s => {
         const n = [...owned.keys()].filter(k => k.startsWith("pk:" + s.id + "-")).length;
@@ -98,18 +103,21 @@ async function libSeries(){
   }
 }
 async function libSets(id, name){
+  const me = libTop();
   libLoading("Chargement des extensions…");
   const serie = await tcg(lib.lang + "/series/" + encodeURIComponent(id));
   const owned = await ownedIndex();
   let sets = (serie.sets || []).slice().reverse();
   const count = s => [...owned.keys()].filter(k => k.startsWith("pk:" + s.id + "-")).length;
   if (lib.mineOnly) sets = sets.filter(s => count(s) > 0);
+  if (libTop() !== me) return;
   $("libBody").innerHTML = libHeader(name || serie.name, (serie.sets || []).length + " extensions") +
     (sets.length ? `<div class="card">${sets.map(s => progressRow(count(s), (s.cardCount || {}).total || (s.cardCount || {}).official, 0,
       `lib.stack.push({v:'set', id:'${esc(s.id)}'}); libRender()`, s.logo ? s.logo + ".png" : "", s.name)).join("")}</div>`
       : '<div class="card mut">Aucune extension commencée dans cette série.</div>');
 }
 async function libSet(id){
+  const me = libTop();
   libLoading("Chargement des cartes…");
   const set = await tcg(lib.lang + "/sets/" + encodeURIComponent(id));
   const owned = await ownedIndex();
@@ -118,11 +126,13 @@ async function libSet(id){
   lib.cards = (set.cards || []).map(c => ({ name: c.name, num: c.localId, img: c.image ? c.image + "/low.webp" : "",
     big: c.image ? c.image + "/high.webp" : "", ref: { src: "tcgdex", lang: lib.lang, id: c.id }, qty: owned.get(pkKey(c.id)) || 0,
     numTxt: c.localId + (official ? "/" + String(official).padStart(String(c.localId).length, "0") : ""), setName: set.name, game: "Pokemon" }));
+  if (libTop() !== me) return;
   renderSetGrid(set.name, total);
 }
 
 /* ---------- One Piece ---------- */
 async function libOPSets(){
+  const me = libTop();
   libLoading("Chargement des extensions One Piece…");
   let sets = [];
   for (const [p, kind] of [["allSets/", "sets"], ["allDecks/", "decks"]]) {
@@ -133,11 +143,13 @@ async function libOPSets(){
   const count = s => [...owned.keys()].filter(k => k.startsWith("op:" + String(s.id).replace(/-/g, "") + "-")).length;
   let list = sets.filter(s => s.id);
   if (lib.mineOnly) list = list.filter(s => count(s) > 0);
+  if (libTop() !== me) return;
   $("libBody").innerHTML = libHeader("One Piece · extensions", list.length + " extensions / decks") +
     `<div class="card">${list.map(s => progressRow(count(s), 0, 0,
       `lib.stack.push({v:'opset', id:'${esc(s.id)}', name:${esc(JSON.stringify(s.name))}, kind:'${s.kind}'}); libRender()`, "", s.name, s.id)).join("")}</div>`;
 }
 async function libOPSet(id, name){
+  const me = libTop();
   libLoading("Chargement des cartes…");
   const top = lib.stack[lib.stack.length - 1];
   const kind = top.kind || "sets";
@@ -148,6 +160,7 @@ async function libOPSet(id, name){
     return { name: String(o.name).replace(/\s*\((parallel|alternate art|alt art)\)\s*/i, " ").trim(), num: o.numTxt, img: o.img, big: o.img, ref: o.ref, qty: owned.get(opKey(o.ref.code, o.ref.imgId)) || 0,
              numTxt: o.numTxt, setName: name, game: "OnePiece", rarity: o.rarity, alt: o.alt }; })
     .sort((a, b) => a.num.localeCompare(b.num) || (a.alt - b.alt));
+  if (libTop() !== me) return;
   renderSetGrid(name, lib.cards.length);
 }
 
@@ -217,9 +230,11 @@ async function libAdd(){
 lib.kind = "cards"; lib.sgame = "pokemon"; lib.sq = "";
 async function apiJSON(url){ const r = await fetch(url); const d = await r.json(); if (!r.ok) throw new Error(d.error || ("Erreur " + r.status)); return d; }
 async function libSGroups(){
+  const me = libTop();
   libLoading("Chargement des extensions…");
   const d = await apiJSON("/api/sealed/groups/" + lib.sgame);
   lib.sgroups = d.groups; lib.scat = d.cat;
+  if (libTop() !== me) return;
   renderSGroups();
 }
 function renderSGroups(){
@@ -238,11 +253,13 @@ function renderSGroupsList(){
     || '<div class="mut">Aucune extension trouvée.</div>';
 }
 async function libSGroup(cat, id, name){
+  const me = libTop();
   libLoading("Chargement des produits scellés…");
   const items = await apiJSON(`/api/sealed/${cat}/${id}`);
   const fx = await getFx();
   const owned = new Set((await all("vault")).filter(x => x.ref && x.ref.src === "tcgcsv").map(x => String(x.ref.pid)));
   lib.sitems = items.map(p => ({ ...p, eur: p.usd ? p.usd * fx : null, cat, group: id, setName: name, own: owned.has(String(p.id)) }));
+  if (libTop() !== me) return;
   $("libBody").innerHTML = libHeader(name, items.length + " produit" + (items.length > 1 ? "s" : "") + " scellé" + (items.length > 1 ? "s" : "")) +
     (items.length ? `<div class="sGrid">${lib.sitems.map((p, i) => `
       <div class="sc ${p.own ? "own" : ""}" onclick="libSealedSheet(${i})">
