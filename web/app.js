@@ -533,6 +533,36 @@ async function identifyAI(img){
   } finally { aiBusy = false; updateRecoUI(); }
 }
 
+/* --- dalle gradée depuis la galerie : code-barres (gratuit) puis IA --- */
+function pickSlabFromGallery(){ camMode = "slab"; $("photoInput").click(); }
+async function barcodeFromImage(img){
+  if (!("BarcodeDetector" in window)) return "";
+  const det = new BarcodeDetector();
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const tries = [img];
+  for (const [y0, h] of [[0, 0.4], [0, 0.25], [0.6, 0.4]]) {       // étiquette en haut (ou en bas si photo retournée)
+    const c = document.createElement("canvas"), sw = W, sh = H * h, sc = Math.min(2, 2000 / sw);
+    c.width = sw * sc; c.height = sh * sc; c.getContext("2d").drawImage(img, 0, H * y0, sw, sh, 0, 0, c.width, c.height);
+    tries.push(c);
+  }
+  for (const src of tries) {
+    try {
+      for (const code of await det.detect(src)) {
+        const raw = code.rawValue || "", m = raw.match(/(\d{6,})\D*$/), d = m ? m[1] : raw.replace(/\D/g, "");
+        if (d.length >= 6) return d;
+      }
+    } catch (e) {}
+  }
+  return "";
+}
+async function slabFromImage(img){
+  $("msg").innerHTML = '<div class="card mut"><span class="spin"></span>Lecture du code-barres…</div>';
+  const code = await barcodeFromImage(img);
+  if (aiOn) return identifySlab(img, code);
+  if (code) { await setCert(code, cur && cur.photo); toast("Code-barres lu ✅"); return; }
+  $("msg").innerHTML = '<div class="card">Pas de code-barres lisible sur cette photo.<br><span class="mut">Tape le n° de cert, ou active l\'IA (Vault → ⚙️) pour lire l\'étiquette.</span></div>';
+}
+
 /* --- dalle gradée : lecture de l'étiquette par l'IA --- */
 function graderKey(g){
   const t = normTxt(g).replace(/[^a-z]/g, "");
@@ -559,7 +589,7 @@ function matchGrade(g, raw, label){
   if (opts.includes(n)) return n;
   return opts.includes(String(raw).trim()) ? String(raw).trim() : (n || opts[0]);
 }
-async function identifySlab(img){
+async function identifySlab(img, barcode = ""){
   $("msg").innerHTML = '<div class="card mut"><span class="spin"></span>L\'IA lit l\'étiquette de la dalle…</div>';
   try {
     const r = await fetch("/api/identify", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -568,7 +598,8 @@ async function identifySlab(img){
     if (!r.ok) throw new Error(d.error || ("Erreur " + r.status));
     const g = graderKey(d.grader);
     if (g !== grader) { grader = g; try { localStorage.setItem("cardGrader", g); } catch (e) {} applyGraderUI(); }
-    const cert = String(d.cert || "").replace(/\D/g, "");
+    const aiCert = String(d.cert || "").replace(/\D/g, "");
+    const cert = barcode || aiCert;                          // le code-barres fait foi s'il a été lu
     const photo = cur && cur.photo;
     const prev = cert ? (await all("history")).find(h => h.cert === cert && h.grader === g) : null;
     if (prev) { cur = prev; cur.ts = Date.now(); } else newCurrent(cert);
@@ -583,10 +614,10 @@ async function identifySlab(img){
     fillForm(); await saveHist();
     const conf = typeof d.confidence === "number" ? d.confidence : 1;
     $("msg").innerHTML = `<div class="card">✨ <b>${esc(gLabel(g))} ${esc(cur.grade)}</b>${d.grade_label ? " · " + esc(d.grade_label) : ""}
-      ${cert ? " · cert #" + esc(cert) : ' · <span class="err">cert illisible</span>'}<br>${esc(cur.name || "")}${cur.set ? ' <span class="mut">· ' + esc(cur.set) + "</span>" : ""}
+      ${cert ? " · cert #" + esc(cert) + (barcode ? ' <span class="mut">(code-barres)</span>' : "") : ' · <span class="err">cert illisible</span>'}<br>${esc(cur.name || "")}${cur.set ? ' <span class="mut">· ' + esc(cur.set) + "</span>" : ""}
       ${conf < 0.6 ? '<br><span class="err">⚠️ Lecture incertaine : vérifie la note et le n° de cert.</span>' : ""}
       <br><span class="mut">Vérifie la note et le cert avant d'ajouter au Vault.</span>
-      <button class="ghost tiny" style="margin-top:8px" onclick="lastImg && identifySlab(lastImg)">🔄 Relire</button></div>`;
+      <button class="ghost tiny" style="margin-top:8px" onclick="lastImg && identifySlab(lastImg, '${esc(barcode)}')">🔄 Relire</button></div>`;
     toast("Étiquette lue ✨");
   } catch (e) {
     $("msg").innerHTML = '<div class="card err">IA : ' + esc(e.message) + '</div>';
@@ -721,7 +752,7 @@ function handleImage(img){
     $("addZone").classList.remove("hide");
     toast("Photo enregistrée");
     lastImg = img;
-    if (camMode === "slab") { camMode = "card"; identifySlab(img); }
+    if (camMode === "slab") { camMode = "card"; slabFromImage(img); }
     else if (isLoose(cur.grader) && aiOn) identifyAI(img);
     else if (isLoose(cur.grader) && ["Pokemon", "OnePiece", undefined].includes(cur.game)) recognizeCard(img);
   })().catch(e => toast("Erreur photo : " + e.message));
