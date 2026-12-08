@@ -69,12 +69,13 @@ function pickGrader(g){
 let db;
 function openDB(){
   return new Promise((res, rej) => {
-    const r = indexedDB.open("psaScanner", 2);
+    const r = indexedDB.open("psaScanner", 3);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains("history")) d.createObjectStore("history", { keyPath: "id" });
       if (!d.objectStoreNames.contains("vault")) d.createObjectStore("vault", { keyPath: "id" });
       if (!d.objectStoreNames.contains("snapshots")) d.createObjectStore("snapshots", { keyPath: "day" });
+      if (!d.objectStoreNames.contains("sales")) d.createObjectStore("sales", { keyPath: "id" });
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -92,7 +93,7 @@ const put = (store, obj) => tx(store, "readwrite", s => s.put(obj));
 const del = (store, id) => tx(store, "readwrite", s => s.delete(id));
 const clearStore = store => tx(store, "readwrite", s => s.clear());
 function norm(x){ if (!x.grader) x.grader = "PSA"; if (x.game === undefined) x.game = "Pokemon"; return x; }
-const all = async store => { const r = await tx(store, "readonly", s => s.getAll()); return store === "snapshots" ? r : r.map(norm); };
+const all = async store => { const r = await tx(store, "readonly", s => s.getAll()); return store === "snapshots" || store === "sales" ? r : r.map(norm); };
 
 /* ---------- Carte en cours ---------- */
 let cur = null;   // { id, grader, cert, name, grade, lang, game, photo, ts }
@@ -187,7 +188,7 @@ function cmUrl(c){
   return "https://www.cardmarket.com/fr/" + c.game + "/Products/Search?searchString=" + encodeURIComponent(c.name);
 }
 function updateLinks(){
-  renderSlab();
+  renderSlab(); if (typeof checkSellMatch === "function") checkSellMatch();
   if (!cur || !cur.name) { disable($("ebayFr")); disable($("ebayCom")); disable($("cmLink")); $("q").textContent = ""; return; }
   enable($("ebayFr"), ebayUrl(cur, "fr")); enable($("ebayCom"), ebayUrl(cur, "com"));
   const cm = cmUrl(cur); cm ? enable($("cmLink"), cm) : disable($("cmLink"));
@@ -855,7 +856,7 @@ async function addToVault(){
   await saveHist();
   $("price").value = "";
   toast("Ajouté au Vault ✅");
-  renderVault(); renderHist();
+  renderVault(); renderHist(); checkSellMatch();
 }
 function setVFilter(f){ vFilter = f; renderVault(); }
 async function renderVault(){
@@ -901,6 +902,7 @@ async function renderVault(){
         <div class="added">Ajoutée le ${new Date(x.added || Date.now()).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}</div>
         <div class="acts">
           ${isSealed(x.grader) ? sealedVaultLinks(x) : `<button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>`}
+          <button class="sq sellSq" onclick="openSale('${esc(x.id)}')">💰</button>
           <button class="sq" onclick="delVault('${esc(x.id)}')">🗑</button>
         </div>
       </div>
@@ -978,7 +980,7 @@ async function delVault(id){
 
 /* ---------- Sauvegarde ---------- */
 async function exportData(){
-  const data = { app: "cardScan", version: 5, date: new Date().toISOString(), vault: await all("vault"), history: await all("history"), snapshots: await all("snapshots") };
+  const data = { app: "cardScan", version: 5, date: new Date().toISOString(), vault: await all("vault"), history: await all("history"), snapshots: await all("snapshots"), sales: await all("sales") };
   const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -994,6 +996,7 @@ function importData(input){
       for (const x of d.vault || []) await put("vault", norm(x));
       for (const x of d.history || []) await put("history", norm(x));
       for (const x of d.snapshots || []) await put("snapshots", x);
+      for (const x of d.sales || []) await put("sales", x);
       toast("Sauvegarde importée ✅"); renderVault(); renderHist();
     } catch (e) { toast("Fichier invalide"); }
   };
@@ -1002,12 +1005,14 @@ function importData(input){
 
 /* ---------- Onglets ---------- */
 function tab(t){
-  for (const n of ["Scan", "Lib", "Vault"]) {
+  for (const n of ["Scan", "Lib", "Vault", "Sales"]) {
     $("tab" + n).classList.toggle("hide", n !== t);
     $("nav" + n).classList.toggle("on", n === t);
   }
   if (t === "Vault") { renderVault().then(() => refreshPrices(false)); }
   if (t === "Scan") fillInvSelects();
+  if (t === "Sales") renderSales();
+  if (t !== "Scan" && typeof sellMode !== "undefined" && sellMode) cancelSellMode();
   if (t === "Lib") { if (!lib.stack.length) libOpen(); else libRender(); }
   window.scrollTo(0, 0);
   if (scanning && t !== "Scan") stopScan();

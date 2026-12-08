@@ -11,6 +11,7 @@
 
 <!-- ====================== SCANNER ====================== -->
 <section id="tabScan">
+  <div id="sellBanner" class="sellBanner hide">💰 <b>Mode vente</b> : scanne la carte vendue <button class="ghost tiny" onclick="cancelSellMode()">Annuler</button></div>
   <header>
     <div><div class="logo">Card<span>·</span>Scan</div><div class="sub">Pop, ventes & collection</div></div>
     <div class="pill" id="vaultPill">🗃 0 carte</div>
@@ -112,6 +113,7 @@
       <label for="invSel">Inventaire</label>
       <select id="invSel"></select>
       <button id="addBtn" class="ok full" onclick="addToVault()">＋ Ajouter au Vault</button>
+      <button id="sellBtn" class="sellBtn full hide" onclick="sellFromScan()">💰 Vendre</button>
     </div>
   </div>
 
@@ -131,6 +133,34 @@
   </header>
   <div id="libControls"></div>
   <div id="libBody"></div>
+</section>
+
+<!-- ====================== VENTES ====================== -->
+<section id="tabSales" class="hide">
+  <header>
+    <div><div class="logo">Mes <span>ventes</span></div><div class="sub">Ce que tu as vendu et ce que ça t'a rapporté</div></div>
+  </header>
+  <div class="links two">
+    <button class="primary" onclick="startSellScan()">📷 Scanner la carte</button>
+    <button onclick="$('saleQ').focus()">🔍 Chercher</button>
+  </div>
+  <div class="search" style="margin-top:10px"><input id="saleQ" placeholder="🔍 Chercher dans ma collection…" oninput="renderSaleSearch()"></div>
+  <div id="saleResults" class="card" style="padding:4px 12px;margin-top:8px"></div>
+  <div class="seg full" id="salePeriods" style="margin-top:14px"></div>
+  <div class="stats" style="margin-top:12px">
+    <div class="stat gold"><span>Chiffre d'affaires</span><b id="sCA">0 €</b></div>
+    <div class="stat"><span>Bénéfice</span><b id="sProfit">—</b></div>
+    <div class="stat"><span>Articles vendus</span><b id="sCount">0</b></div>
+    <div class="stat"><span>Marge</span><b id="sAvg">—</b></div>
+  </div>
+  <div class="card">
+    <div class="title" style="font-size:15px" id="sYear">Chiffre d'affaires</div>
+    <div id="sMonths"></div>
+  </div>
+  <div class="card">
+    <div class="title" style="font-size:15px">Historique des ventes</div>
+    <div id="salesList"></div>
+  </div>
 </section>
 
 <!-- ====================== VAULT ====================== -->
@@ -190,6 +220,7 @@
   <button id="navScan" class="on" onclick="tab('Scan')">📷 Scan</button>
   <button id="navLib" onclick="tab('Lib')">📚 Biblio</button>
   <button id="navVault" onclick="tab('Vault')">🗃 Vault</button>
+  <button id="navSales" onclick="tab('Sales')">💰 Ventes</button>
 </nav>
 <div id="sheet" class="sheet hide" onclick="if(event.target===this) closeSheet()">
   <div class="sheetIn"><button class="ghost tiny sheetX" onclick="closeSheet()">✕</button><div id="sheetBody"></div></div>
@@ -200,4 +231,5 @@
 <script src="app.js"></script>
 <script src="library.js"></script>
 <script src="portfolio.js"></script>
+<script src="sales.js"></script>
 </body></html>
