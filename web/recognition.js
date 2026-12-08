@@ -107,7 +107,7 @@ async function searchByNumber(num, toks = []){
   let found = [];
   for (const lang of ["fr", "en"]) {
     let cards = [];
-    try { cards = await tcg(lang + "/cards?localId=" + encodeURIComponent("eq:" + ids.join("|"))); } catch (e) {}
+    try { cards = await tcg(lang + "/cards?localId=" + encodeURIComponent("eq:" + ids.join("|"))); } catch (e) { logError("recherche n° " + lang, e); }
     if (!cards.length) continue;
     const sets = await getSets(lang);
     found = cards.map(c => {
@@ -116,6 +116,21 @@ async function searchByNumber(num, toks = []){
     });
     if (found.some(c => c.match)) found = found.filter(c => c.match);
     break;
+  }
+  if (!found.some(c => c.match)) {                  // plan B : séries de cette taille, puis leurs cartes
+    for (const lang of ["fr", "en"]) {
+      let sets = {};
+      try { sets = await getSets(lang); } catch (e) { logError("recherche n°", e); continue; }
+      const same = Object.values(sets).filter(s => { const cc = s.cardCount || {}; return cc.official === num.t || cc.total === num.t; });
+      const out = [];
+      for (const s of same.slice(0, 10)) {
+        try {
+          const full = await tcg(lang + "/sets/" + encodeURIComponent(s.id));
+          for (const c of full.cards || []) if (ids.includes(String(c.localId))) out.push({ ...pkCand(c, lang, s), match: true });
+        } catch (e) {}
+      }
+      if (out.length) { found = out; break; }
+    }
   }
   showCands(found, toks, `n° ${num.n}/${num.t}`);
 }

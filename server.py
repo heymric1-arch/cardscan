@@ -343,6 +343,38 @@ def save_key(k):
         pass
 
 
+def parse_ai_json(text):
+    """Extrait l'objet JSON de la réponse IA (texte autour, ```json, guillemets typographiques, virgule en trop)."""
+    t = re.sub(r"```(?:json)?", "", text or "", flags=re.I)
+    i = t.find("{")
+    while i != -1:
+        depth, in_str, esc, end = 0, False, False, -1
+        for k in range(i, len(t)):
+            ch = t[k]
+            if in_str:
+                if esc: esc = False
+                elif ch == "\\": esc = True
+                elif ch == '"': in_str = False
+                continue
+            if ch == '"': in_str = True
+            elif ch == "{": depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end = k
+                    break
+        chunk = t[i:] + "}" if end == -1 else t[i:end + 1]
+        for c in (chunk, re.sub(r",\s*([}\]])", r"\1", chunk.replace("\u201c", '"').replace("\u201d", '"'))):
+            try:
+                o = json.loads(c)
+                if isinstance(o, dict):
+                    return o
+            except ValueError:
+                pass
+        i = t.find("{", i + 1)
+    return None
+
+
 def identify(image_b64, media_type="image/jpeg", mode="card"):
     prompt = {"slab": SLAB_PROMPT, "sealed": SEALED_PROMPT}.get(mode, AI_PROMPT)
     key = get_key()
@@ -351,7 +383,7 @@ def identify(image_b64, media_type="image/jpeg", mode="card"):
     last = None
     for model in model_candidates(key):
         body = json.dumps({
-            "model": model, "max_tokens": 1500 if mode == "sealed" else 500,
+            "model": model, "max_tokens": 2000 if mode == "sealed" else 1024,
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
                 {"type": "text", "text": prompt}]}],
@@ -362,10 +394,10 @@ def identify(image_b64, media_type="image/jpeg", mode="card"):
             with urllib.request.urlopen(req, timeout=60) as r:
                 resp = json.loads(r.read())
             text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
-            m = re.search(r"\{.*\}", text, re.S)
-            if not m:
-                return 502, {"error": "Réponse IA illisible", "raw": text[:300]}
-            data = json.loads(m.group(0))
+            data = parse_ai_json(text)
+            if data is None:
+                last = (502, "Réponse IA illisible (%s, arrêt : %s) : %s" % (model, resp.get("stop_reason"), text[:300]))
+                continue
             data["model"] = model
             return 200, data
         except urllib.error.HTTPError as e:
@@ -377,6 +409,8 @@ def identify(image_b64, media_type="image/jpeg", mode="card"):
         except Exception as e:
             return 502, {"error": "Connexion à Claude impossible : " + str(e)}
     code, detail = last
+    if detail.startswith("Réponse IA illisible"):
+        return 502, {"error": detail}
     low = detail.lower()
     if code == 401:
         msg = "Clé API refusée : vérifie-la dans ⚙️."

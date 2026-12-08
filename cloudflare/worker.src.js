@@ -144,6 +144,23 @@ async function modelCandidates(env, ctx){
   } catch (e) {}
   return list;
 }
+/** Extrait l'objet JSON de la réponse IA, même entouré de texte, de ```json, de guillemets typographiques ou d'une virgule en trop. */
+function parseAIJSON(text){
+  const t = String(text || "").replace(/```(?:json)?/gi, "");
+  for (let i = t.indexOf("{"); i !== -1; i = t.indexOf("{", i + 1)) {
+    let depth = 0, inStr = false, esc = false, end = -1;
+    for (let k = i; k < t.length; k++) {
+      const ch = t[k];
+      if (inStr) { if (esc) esc = false; else if (ch === "\\") esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true; else if (ch === "{") depth++; else if (ch === "}" && --depth === 0) { end = k; break; }
+    }
+    const chunk = end === -1 ? t.slice(i) + "}" : t.slice(i, end + 1);
+    for (const c of [chunk, chunk.replace(/[\u201c\u201d]/g, '"').replace(/,\s*([}\]])/g, "$1")]) {
+      try { const o = JSON.parse(c); if (o && typeof o === "object" && !Array.isArray(o)) return o; } catch (e) {}
+    }
+  }
+  return null;
+}
 async function identify(req, env, ctx){
   if (!env.ANTHROPIC_API_KEY) return json({ error: "Aucune clé API Claude configurée dans Cloudflare." }, 400);
   const body = await req.json().catch(() => ({}));
@@ -156,15 +173,16 @@ async function identify(req, env, ctx){
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: mode === "sealed" ? 1500 : 500, messages: [{ role: "user", content: [
+      body: JSON.stringify({ model, max_tokens: mode === "sealed" ? 2000 : 1024, messages: [{ role: "user", content: [
         { type: "image", source: { type: "base64", media_type: m[1], data: m[2] } }, { type: "text", text: prompt }] }] }),
     });
     if (r.ok) {
       const resp = await r.json();
       const text = (resp.content || []).filter(b => b.type === "text").map(b => b.text).join("");
-      const j = /\{[\s\S]*\}/.exec(text);
-      if (!j) return json({ error: "Réponse IA illisible", raw: text.slice(0, 300) }, 502);
-      try { return json({ ...JSON.parse(j[0]), model }); } catch (e) { return json({ error: "Réponse IA illisible" }, 502); }
+      const o = parseAIJSON(text);
+      if (o) return json({ ...o, model });
+      last = [502, "Réponse IA illisible (" + model + ", arrêt : " + resp.stop_reason + ") : " + text.slice(0, 300)];
+      continue;                                    // on tente le modèle suivant
     }
     const detail = await r.text();
     last = [r.status, detail];
@@ -173,6 +191,7 @@ async function identify(req, env, ctx){
   }
   const [code, detail] = last || [502, ""];
   const low = detail.toLowerCase();
+  if (/^Réponse IA illisible/.test(detail)) return json({ error: detail }, 502);
   const msg = code === 401 ? "Clé API refusée : vérifie-la dans Cloudflare."
     : /credit|billing/.test(low) ? "Crédit API épuisé : ajoute du crédit sur console.anthropic.com."
     : code === 429 || code === 529 ? "Service saturé, réessaie dans quelques secondes." : "Erreur API " + code;
@@ -212,6 +231,7 @@ async function health(env, ctx){
 const TCG_PATH = /^\/api\/tcgdex\/((?:fr|en|ja)\/(?:cards|sets|series)(?:\/[\w.\-]+)?)$/;
 const OP_PATH = /^\/api\/optcg\/((?:sets|decks|promos)\/card\/[A-Z0-9\-]+\/|(?:sets|decks)\/[A-Za-z0-9\-]+\/|allSetCards\/|allSTCards\/|allSets\/|allDecks\/)$/;
 
+export { parseAIJSON };
 export default {
   async fetch(req, env, ctx){
     const url = new URL(req.url), path = url.pathname;

@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 26 — IA plus robuste
+- Lecture de la réponse IA tolérante (texte autour, ```json, guillemets typographiques, virgule en trop, réponse coupée) ; si un modèle répond mal, le suivant est essayé ; le texte brut est gardé dans le journal d'erreurs.
+- Recherche par numéro : plan B par les séries de même taille si la recherche directe ne donne rien.
+
 ## 25 — Appareil photo du téléphone
 - Bouton « 📷 Appareil photo du téléphone » dans la caméra : pleine résolution, autofocus et HDR natifs (meilleur pour l'IA).
 - Option « Toujours ouvrir l'appareil photo du téléphone » (caméra ou Vault → IA Claude).

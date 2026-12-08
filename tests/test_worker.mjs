@@ -99,3 +99,22 @@ test("ACCESS_CODE manquant → message d'aide", async () => {
   assert.equal(r.status, 500); assert.match((await r.json()).error, /ACCESS_CODE/);
   env.ACCESS_CODE = saved;
 });
+
+test("IA : réponse entourée de texte / ```json / virgule en trop, puis modèle suivant si illisible", async () => {
+  const login = await call("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: "s3cret" }) });
+  const ck = (login.headers.get("set-cookie") || "").split(";")[0];
+  env.ANTHROPIC_API_KEY = "k";
+  const replies = ["Je vois une carte, désolé pas de JSON.", 'Voici :\n```json\n{"game":"Pokemon","name":"Mew-EX","number":"120/124",}\n```'];
+  let n = 0;
+  routes = { "api.anthropic.com/v1/models": new Response(JSON.stringify({ data: [] })),
+             "api.anthropic.com/v1/messages": () => new Response(JSON.stringify({ content: [{ type: "text", text: replies[Math.min(n++, 1)] }], stop_reason: "end_turn" })) };
+  const img = "data:image/jpeg;base64,AAAA";
+  const r = await call("/api/identify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: img }) }, ck);
+  const d = await r.json();
+  assert.equal(r.status, 200); assert.equal(d.name, "Mew-EX"); assert.equal(d.number, "120/124"); assert.equal(d.model, "claude-sonnet-5-5");
+  n = 0; replies[1] = replies[0];
+  const r2 = await call("/api/identify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: img }) }, ck);
+  const d2 = await r2.json();
+  assert.equal(r2.status, 502); assert.match(d2.error, /illisible.*pas de JSON/);
+  delete env.ANTHROPIC_API_KEY; routes = {};
+});

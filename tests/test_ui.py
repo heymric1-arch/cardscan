@@ -175,6 +175,20 @@ def test_slab_from_gallery_reads_label(app, img_file):
     assert pg.input_value("#grade") == "10 Pristine" and pg.input_value("#cert") == "4340250001"
 
 
+def test_number_search_fallback_by_set(app):
+    app.mock("**/api/tcgdex/**", lambda r: (
+        [] if "localId" in r.url
+        else [{"id": "bw6", "name": "Dragons Exaltés", "cardCount": {"total": 128, "official": 124}},
+              {"id": "xy1", "name": "XY", "cardCount": {"total": 146, "official": 146}}] if r.url.endswith("/sets")
+        else {"id": "bw6", "cards": [{"id": "bw6-120", "localId": "120", "name": "Mew-EX", "image": ""}]} if r.url.endswith("/sets/bw6")
+        else {"pricing": {"cardmarket": {"trend": 80}}}))
+    pg = app.open()
+    pg.click("button.chip:has-text('Loose')")
+    app.js("newCurrent(''); fillForm(); searchByNumber({n: 120, t: 124}, ['mew'])")
+    pg.wait_for_timeout(1000)
+    assert "Mew-EX" in pg.inner_text("#cands")
+
+
 def test_phone_camera_option(app, img_file):
     app.mock("**/api/identify", {"game": "Pokemon", "name": "Mew-EX", "number": "120/124", "language": "FR", "confidence": 0.95})
     app.mock("**/api/tcgdex/**", [])
