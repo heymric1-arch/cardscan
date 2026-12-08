@@ -185,7 +185,9 @@ async function identifySealed(img){
       body: JSON.stringify({ image: toDataURL(img), mode: "sealed" }) });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("Erreur " + r.status));
-    sealedFound = (d.items || []).map(x => ({ ...x, quantity: Math.max(1, parseInt(x.quantity, 10) || 1), on: true }));
+    sealedFound = (d.items || []).map(x => ({ ...x, quantity: Math.max(1, parseInt(x.quantity, 10) || 1), on: true,
+      search: cleanQuery(x.search || [TYPE_FR[x.type] || x.type, x.set, x.language === "Other" ? "" : x.language].filter(Boolean).join(" ")),
+      cmSearch: cleanQuery([x.set_en || x.set, TYPE_EN[x.type] || ""].filter(Boolean).join(" ")) }));
     renderSealedFound();
   } catch (e) {
     $("sheetBody").innerHTML = `<div class="title">✨ Analyse du scellé</div><div class="card err">IA : ${esc(e.message)}</div>
@@ -217,9 +219,13 @@ function renderSealedFound(){
           <div><input inputmode="decimal" placeholder="Payé / unité €" oninput="sealedFound[${i}].paid=this.value"></div>
           <div><input inputmode="decimal" placeholder="Valeur / unité €" oninput="sealedFound[${i}].val=this.value"></div>
         </div>
+        <label class="mini">Recherche eBay</label>
+        <input value="${esc(x.search)}" oninput="sealedFound[${i}].search=this.value">
+        <label class="mini">Recherche Cardmarket (en anglais)</label>
+        <input value="${esc(x.cmSearch)}" oninput="sealedFound[${i}].cmSearch=this.value">
         <div class="links two" style="margin-top:6px">
           <a class="btn primary tinyBtn" target="_blank" onclick="this.href=sealedEbay(${i})">eBay vendues</a>
-          <a class="btn cm tinyBtn" target="_blank" onclick="this.href='https://www.cardmarket.com/fr/'+(sealedFound[${i}].game==='OnePiece'?'OnePiece':'Pokemon')+'/Products/Search?searchString='+encodeURIComponent(sealedFound[${i}].name||'')">Cardmarket</a>
+          <a class="btn cm tinyBtn" target="_blank" onclick="this.href=sealedCM(${i})">Cardmarket</a>
         </div>
       </div>`).join("")}
     <label>Inventaire</label><select id="sealInv"></select>
@@ -230,9 +236,20 @@ function sealedCount(){
   const n = sealedFound.filter(x => x.on).reduce((s, x) => s + x.quantity, 0);
   const b = $("sealAddAll"); if (b) { b.textContent = n ? `＋ Ajouter ${n} produit${n > 1 ? "s" : ""} au Vault` : "Rien de sélectionné"; b.disabled = !n; }
 }
+// mots-clés courts : eBay cherche tous les mots, Cardmarket nomme le scellé en anglais
+const TYPE_FR = { ETB: "ETB", "Demi-display": "Demi display" };
+const TYPE_EN = { Display: "Booster Box", ETB: "Elite Trainer Box", Booster: "Booster", Bundle: "Booster Bundle", Tin: "Tin" };
+function cleanQuery(q){ return String(q || "").replace(/[–—:;,()"«»|/]+/g, " ").replace(/\s+/g, " ").trim(); }
 function sealedEbay(i){
+  const x = sealedFound[i], game = GAME_TXT[x.game] || "";
+  let q = cleanQuery(x.search || x.name);
+  if (game && !normTxt(q).includes(normTxt(game).split(" ")[0])) q = game + " " + q;
+  return "https://www.ebay.fr/sch/i.html?_nkw=" + encodeURIComponent(q) + "&LH_Sold=1&LH_Complete=1&_sop=13";
+}
+function sealedCM(i){
   const x = sealedFound[i];
-  return "https://www.ebay.fr/sch/i.html?_nkw=" + encodeURIComponent([GAME_TXT[x.game] || "", x.name, x.language === "Other" ? "" : x.language].filter(Boolean).join(" ")) + "&LH_Sold=1&LH_Complete=1&_sop=13";
+  return "https://www.cardmarket.com/fr/" + (x.game === "OnePiece" ? "OnePiece" : x.game === "Riftbound" ? "Riftbound" : "Pokemon") +
+    "/Products/Search?searchString=" + encodeURIComponent(cleanQuery(x.cmSearch || x.set_en || x.name));
 }
 async function addSealedFound(){
   const num = v => { const p = parseFloat(String(v || "").replace(",", ".")); return isNaN(p) ? null : p; };
@@ -242,10 +259,20 @@ async function addSealedFound(){
     await put("vault", {
       id: "v" + (t++), grader: "Sealed", cert: "", name: x.name.trim(), grade: x.type || "Autre",
       lang: ["FR", "EN", "JP"].includes(x.language) ? x.language : "", game: GAME_MAP[x.game] ?? "", set: x.set || "",
+      search: x.search || "", cmSearch: x.cmSearch || "",
       photo: sealedImg, price: num(x.paid), added: Date.now(), ref: null, value: null, valueSrc: "", valueAt: Date.now(),
       manualValue: num(x.val), qty: x.quantity, inv
     });
     n += x.quantity;
   }
   closeSheet(); snapshot(); renderVault(); toast(n + " produit" + (n > 1 ? "s" : "") + " ajouté" + (n > 1 ? "s" : "") + " ✅");
+}
+
+function sealedVaultLinks(x){
+  const game = GAME_TXT[x.game] || "";
+  let q = cleanQuery(x.search || [x.grade, x.name, x.lang].filter(Boolean).join(" "));
+  if (game && !normTxt(q).includes(normTxt(game).split(" ")[0])) q = game + " " + q;
+  const cmGame = x.game === "OnePiece" ? "OnePiece" : x.game === "Riftbound" ? "Riftbound" : "Pokemon";
+  return `<a class="btn primary tinyBtn" target="_blank" href="https://www.ebay.fr/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1&_sop=13">eBay</a>
+          <a class="btn cm tinyBtn" target="_blank" href="https://www.cardmarket.com/fr/${cmGame}/Products/Search?searchString=${encodeURIComponent(cleanQuery(x.cmSearch || x.name))}">CM</a>`;
 }

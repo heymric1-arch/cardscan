@@ -895,7 +895,7 @@ async function renderVault(){
         <input type="date" class="dateIn" value="${dateVal(x.buyDate || x.added)}" onchange="setBuyDate('${esc(x.id)}', this.value)">
         <div class="added">Ajoutée le ${new Date(x.added || Date.now()).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}</div>
         <div class="acts">
-          ${isSealed(x.grader) ? "" : `<button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>`}
+          ${isSealed(x.grader) ? sealedVaultLinks(x) : `<button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>`}
           <button class="sq" onclick="delVault('${esc(x.id)}')">🗑</button>
         </div>
       </div>

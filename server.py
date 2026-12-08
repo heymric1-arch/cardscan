@@ -147,7 +147,9 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
   {"name": "nom complet du produit tel qu'on le chercherait en vente, dans la langue du produit (ex. « Display Écarlate et Violet – Évolutions Prismatiques »)",
    "type": "Booster" | "Blister" | "Tripack" | "ETB" | "Display" | "Demi-display" | "Coffret" | "Bundle" | "Tin" | "Autre",
    "game": "Pokemon" | "OnePiece" | "Riftbound" | "Other",
-   "set": "extension / série si identifiable, sinon \"\"",
+   "set": "nom de l'extension tel qu'imprimé sur le produit (sans le nom de la série / du bloc), sinon \"\"",
+   "set_en": "nom ANGLAIS officiel de l'extension (ex. « Prismatic Evolutions », « Destined Rivals », « Romance Dawn »), sinon \"\"",
+   "search": "recherche eBay courte, dans la langue du produit : type + extension + langue, 3 à 6 mots, sans ponctuation ni nom de série (ex. « Display Évolutions Prismatiques FR », « ETB Flammes Obsidiennes FR »)",
    "language": "FR" | "EN" | "JP" | "Other",
    "quantity": nombre entier,
    "confidence": nombre entre 0 et 1}
