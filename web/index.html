@@ -23,7 +23,10 @@
       <input id="cert" inputmode="numeric" placeholder="N° de certificat">
       <button class="primary" onclick="manualCert()">OK</button>
     </div>
-    <button id="scanBtn" class="primary full" onclick="toggleScan()">📷 Scanner l'étiquette</button>
+    <div class="row" style="margin-top:12px">
+      <button id="scanBtn" class="primary" onclick="toggleScan()">▥ Code-barres</button>
+      <button id="slabPhotoBtn" class="ai" onclick="openSlabCam()">✨ Photo de la dalle</button>
+    </div>
   </div>
   <div id="looseInput" class="hide">
     <button class="primary full newLoose" style="padding:18px;font-size:17px;border-radius:16px" onclick="newLoose()">📸 Nouvelle carte loose</button>

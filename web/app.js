@@ -474,6 +474,7 @@ async function loadConfig(){
   $("aiState").innerHTML = aiOn ? "✅ Activée : les cartes loose sont reconnues par l'IA (quelques centimes pour des centaines de cartes)."
                                 : "Non configurée. Colle ta clé API pour une reconnaissance bien plus fiable (toutes les cartes, même holo/full art).";
   $("keyDel").classList.toggle("hide", !aiOn);
+  $("slabPhotoBtn").classList.toggle("off-soft", !aiOn);
   updateRecoUI();
 }
 async function saveKey(remove){
@@ -532,6 +533,66 @@ async function identifyAI(img){
   } finally { aiBusy = false; updateRecoUI(); }
 }
 
+/* --- dalle gradée : lecture de l'étiquette par l'IA --- */
+function graderKey(g){
+  const t = normTxt(g).replace(/[^a-z]/g, "");
+  if (!t) return grader;
+  if (t.includes("psa")) return "PSA";
+  if (t.includes("cgc")) return "CGC";
+  if (t.includes("bgs") || t.includes("beckett")) return "BGS";
+  if (t.includes("pca")) return "PCA";
+  if (t.includes("aura")) return "Aura";
+  if (t.includes("ccc")) return "CCC";
+  if (t.includes("sgc")) return "SGC";
+  if (t.includes("tag")) return "TAG";
+  return "Autre";
+}
+function matchGrade(g, raw, label){
+  const opts = GRADERS[g].grades, txt = (String(raw || "") + " " + String(label || "")).toLowerCase();
+  const n = (String(raw || "").match(/\d+(\.\d)?/) || [""])[0];
+  if (g === "PCA" && /10\s*\+/.test(raw)) return "10+";
+  if (n === "10") {
+    if (g === "BGS" && /black/.test(txt)) return "10 Black Label";
+    if ((g === "BGS" || g === "CGC") && /pristine/.test(txt)) return "10 Pristine";
+    if (g === "CGC" && /perfect/.test(txt)) return "10 Perfect";
+  }
+  if (opts.includes(n)) return n;
+  return opts.includes(String(raw).trim()) ? String(raw).trim() : (n || opts[0]);
+}
+async function identifySlab(img){
+  $("msg").innerHTML = '<div class="card mut"><span class="spin"></span>L\'IA lit l\'étiquette de la dalle…</div>';
+  try {
+    const r = await fetch("/api/identify", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: toDataURL(img), mode: "slab" }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("Erreur " + r.status));
+    const g = graderKey(d.grader);
+    if (g !== grader) { grader = g; try { localStorage.setItem("cardGrader", g); } catch (e) {} applyGraderUI(); }
+    const cert = String(d.cert || "").replace(/\D/g, "");
+    const photo = cur && cur.photo;
+    const prev = cert ? (await all("history")).find(h => h.cert === cert && h.grader === g) : null;
+    if (prev) { cur = prev; cur.ts = Date.now(); } else newCurrent(cert);
+    if (photo) cur.photo = photo;
+    cur.grader = g; cur.cert = cert; cur.saved = true;
+    cur.grade = matchGrade(g, d.grade, d.grade_label);
+    const variant = d.variant && !/^(none|normal|aucun)$/i.test(d.variant) ? " " + d.variant : "";
+    cur.name = ([d.name, d.number].filter(Boolean).join(" ") + variant).trim() || cur.name;
+    if (["FR", "EN", "JP"].includes(d.language)) cur.lang = d.language;
+    cur.game = GAME_MAP[d.game] ?? cur.game;
+    cur.set = [d.set, d.year].filter(Boolean).join(" ");
+    fillForm(); await saveHist();
+    const conf = typeof d.confidence === "number" ? d.confidence : 1;
+    $("msg").innerHTML = `<div class="card">✨ <b>${esc(gLabel(g))} ${esc(cur.grade)}</b>${d.grade_label ? " · " + esc(d.grade_label) : ""}
+      ${cert ? " · cert #" + esc(cert) : ' · <span class="err">cert illisible</span>'}<br>${esc(cur.name || "")}${cur.set ? ' <span class="mut">· ' + esc(cur.set) + "</span>" : ""}
+      ${conf < 0.6 ? '<br><span class="err">⚠️ Lecture incertaine : vérifie la note et le n° de cert.</span>' : ""}
+      <br><span class="mut">Vérifie la note et le cert avant d'ajouter au Vault.</span>
+      <button class="ghost tiny" style="margin-top:8px" onclick="lastImg && identifySlab(lastImg)">🔄 Relire</button></div>`;
+    toast("Étiquette lue ✨");
+  } catch (e) {
+    $("msg").innerHTML = '<div class="card err">IA : ' + esc(e.message) + '</div>';
+  }
+}
+
 /* ---------- Photos ---------- */
 function shrink(source, w, h, max = 1100, q = 0.86){
   const r = Math.min(1, max / Math.max(w, h));
@@ -544,7 +605,16 @@ function shrink(source, w, h, max = 1100, q = 0.86){
 }
 /* caméra intégrée (évite qu'Android recharge la page en ouvrant l'appareil photo) */
 let camStream = null;
-async function openCam(){
+let camMode = "card";
+function openSlabCam(){
+  if (!aiOn) { toast("Ajoute d'abord ta clé IA (Vault → ⚙️ IA Claude)"); return; }
+  camMode = "slab"; openCam(true);
+}
+async function openCam(keepMode){
+  if (keepMode !== true) camMode = "card";
+  $("camBox").classList.toggle("slab", camMode === "slab");
+  $("camHint").textContent = camMode === "slab" ? "Cadre toute la dalle, étiquette en haut · évite les reflets"
+                                               : "Cadre la carte entière, sans reflet · touche l'écran pour la mise au point";
   if (scanning) stopScan();
   try {
     camStream = await navigator.mediaDevices.getUserMedia({ video: {
@@ -651,7 +721,8 @@ function handleImage(img){
     $("addZone").classList.remove("hide");
     toast("Photo enregistrée");
     lastImg = img;
-    if (isLoose(cur.grader) && aiOn) identifyAI(img);
+    if (camMode === "slab") { camMode = "card"; identifySlab(img); }
+    else if (isLoose(cur.grader) && aiOn) identifyAI(img);
     else if (isLoose(cur.grader) && ["Pokemon", "OnePiece", undefined].includes(cur.game)) recognizeCard(img);
   })().catch(e => toast("Erreur photo : " + e.message));
 }
@@ -664,7 +735,7 @@ async function toggleScan(){
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } }); }
   catch (e) { $("msg").innerHTML = '<div class="card err">Accès caméra refusé : ' + esc(e.message) + '</div>'; return; }
   const v = $("video"); v.srcObject = stream; v.style.display = "block"; await v.play();
-  scanning = true; $("scanBtn").textContent = "✖ Arrêter le scan";
+  scanning = true; $("scanBtn").textContent = "✖ Arrêter";
   const det = new BarcodeDetector();
   const loop = async () => {
     if (!scanning) return;
@@ -688,7 +759,7 @@ function stopScan(){
   scanning = false;
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; $("video").style.display = "none";
-  $("scanBtn").textContent = "📷 Scanner l'étiquette";
+  $("scanBtn").textContent = "▥ Code-barres";
 }
 
 /* ---------- Historique ---------- */

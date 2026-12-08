@@ -121,6 +121,24 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
 Si un champ est illisible, mets "" plutôt que d'inventer."""
 
 
+SLAB_PROMPT = """Cette photo montre une carte à collectionner gradée, dans son boîtier (« slab »), avec une étiquette en haut.
+Lis attentivement l'ÉTIQUETTE : société de gradation, note, numéro de certificat, nom de la carte, numéro, série, année.
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
+{"grader": "PSA" | "CGC" | "BGS" | "PCA" | "Collect Aura" | "CCC" | "SGC" | "TAG" | "Other",
+ "grade": "note exacte telle qu'imprimée, ex. 10, 9.5, 9, 10 Pristine, 10 Black Label, 10+",
+ "grade_label": "mention écrite avec la note si présente (GEM MT, MINT, PRISTINE...), sinon \"\"",
+ "cert": "numéro de certificat (chiffres uniquement)",
+ "game": "Pokemon" | "OnePiece" | "Riftbound" | "Other",
+ "name": "nom de la carte (tel qu'imprimé sur l'étiquette ou la carte)",
+ "number": "numéro de la carte, ex. 4/102, 199/165, OP14-096, ou #4",
+ "set": "série / extension si indiquée, sinon \"\"",
+ "year": "année si indiquée, sinon \"\"",
+ "language": "FR" | "EN" | "JP" | "Other",
+ "variant": "holo, reverse, 1st edition, parallel... si indiqué, sinon \"\"",
+ "confidence": nombre entre 0 et 1}
+Si un champ est illisible, mets "" plutôt que d'inventer. Pour le certificat, recopie chaque chiffre exactement."""
+
+
 def get_key():
     k = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if k:
@@ -141,7 +159,8 @@ def save_key(k):
         pass
 
 
-def identify(image_b64, media_type="image/jpeg"):
+def identify(image_b64, media_type="image/jpeg", mode="card"):
+    prompt = SLAB_PROMPT if mode == "slab" else AI_PROMPT
     key = get_key()
     if not key:
         return 400, {"error": "Aucune clé API Claude enregistrée."}
@@ -151,7 +170,7 @@ def identify(image_b64, media_type="image/jpeg"):
             "model": model, "max_tokens": 500,
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
-                {"type": "text", "text": AI_PROMPT}]}],
+                {"type": "text", "text": prompt}]}],
         }).encode()
         req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, method="POST", headers={
             "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
@@ -208,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^data:(image/(?:jpeg|png|webp));base64,(.+)$", img, re.S)
             if not m:
                 return self._json(400, {"error": "Image manquante"})
-            code, obj = identify(m.group(2), m.group(1))
+            code, obj = identify(m.group(2), m.group(1), "slab" if payload.get("mode") == "slab" else "card")
             return self._json(code, obj)
         if self.path == "/api/key":
             k = str(payload.get("key", "")).strip()
