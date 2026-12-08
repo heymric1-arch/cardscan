@@ -223,3 +223,22 @@ nav button { padding:12px 6px; font-size:13px; }
 .sheetIn { position:relative; width:100%; max-width:520px; margin:0 auto; max-height:92vh; overflow:auto; background:var(--card); border-radius:22px 22px 0 0; padding:18px 16px 28px; border:1px solid var(--line); }
 .sheetX { position:absolute; top:12px; right:12px; }
 .sheetImg { display:block; width:62%; margin:6px auto 0; border-radius:12px; box-shadow:0 14px 40px rgba(0,0,0,.6); }
+
+/* v16 : graphique, top, inventaires, scellé */
+.chartCard { padding-bottom:12px; }
+.bigVal { font-family:"Space Grotesk",sans-serif; font-size:30px; display:block; margin:2px 0; }
+.chart { width:100%; height:150px; display:block; margin-top:10px; }
+.chartAxis { display:flex; justify-content:space-between; font-size:11px; color:var(--mut); margin-top:2px; }
+.chartEmpty { text-align:center; padding:34px 10px; font-size:14px; }
+.seg { display:flex; gap:2px; background:#0f1218; border-radius:12px; padding:3px; }
+.seg.full { margin-top:10px; }
+.seg button { flex:1; padding:7px 8px; font-size:12px; border:0; border-radius:9px; background:transparent; color:var(--mut); }
+.seg button.on { background:#fff; color:#111; }
+.topRow { display:flex; gap:10px; overflow-x:auto; padding:10px 2px 2px; scrollbar-width:none; }
+.topRow::-webkit-scrollbar { display:none; }
+.topItem { flex:none; width:96px; cursor:pointer; }
+.topItem img, .topItem .ph { width:96px; aspect-ratio:63/88; object-fit:cover; border-radius:8px; background:var(--in); display:flex; align-items:center; justify-content:center; font-size:26px; }
+.topItem .tn { font-size:11px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.topItem .tv { font-size:13px; font-weight:700; color:var(--ok); }
+.badge.sealedB { background:linear-gradient(135deg,#fcd34d,#f59e0b); color:#3a2300; }
+#invChips { margin-bottom:4px; }

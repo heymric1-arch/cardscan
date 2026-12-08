@@ -109,6 +109,8 @@
     <div id="addZone" class="hide">
       <label for="price">Prix d'achat (optionnel)</label>
       <input id="price" inputmode="decimal" placeholder="€">
+      <label for="invSel">Inventaire</label>
+      <select id="invSel"></select>
       <button id="addBtn" class="ok full" onclick="addToVault()">＋ Ajouter au Vault</button>
     </div>
   </div>
@@ -135,8 +137,22 @@
 <section id="tabVault" class="hide">
   <header>
     <div><div class="logo">Mon <span>Vault</span></div><div class="sub">Ta collection</div></div>
+    <button class="ghost tiny" onclick="openSealed()">＋ 📦 Scellé</button>
   </header>
-  <div class="stats">
+  <div class="chips" id="invChips"></div>
+  <div class="card chartCard">
+    <div class="row" style="align-items:center">
+      <div style="flex:1"><div class="mut" style="font-size:12px">Portfolio</div><b id="chartValue" class="bigVal"></b><div id="chartDelta" style="font-size:13px"></div></div>
+      <div class="seg" id="modeChips" style="flex:none"></div>
+    </div>
+    <div id="chartBox"></div>
+    <div class="seg full" id="rangeChips"></div>
+  </div>
+  <div class="card">
+    <div class="title" style="font-size:15px">✨ Tes cartes les plus chères</div>
+    <div class="topRow" id="topCards"></div>
+  </div>
+  <div class="stats" style="margin-top:16px">
     <div class="stat gold"><span>Valeur</span><b id="vValue">0 €</b></div>
     <div class="stat"><span>Plus-value</span><b id="vGain">—</b></div>
     <div class="stat"><span>Total payé</span><b id="vTotal">0 €</b></div>
@@ -183,4 +199,5 @@
 
 <script src="app.js"></script>
 <script src="library.js"></script>
+<script src="portfolio.js"></script>
 </body></html>

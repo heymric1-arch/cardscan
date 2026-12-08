@@ -18,19 +18,21 @@ const GRADERS = {
   SGC:   { color:"#111827", grades:NUM, lookup:c => google("SGC", c) },
   TAG:   { color:"#f59e0b", grades:NUM, lookup:c => google("TAG grading", c) },
   Autre: { color:"#64748b", grades:NUM, lookup:c => google("carte gradée", c) },
-  Loose: { color:"#3b82f6", grades:CONDITIONS.map(c => c[0]), loose:true }
+  Loose: { color:"#3b82f6", grades:CONDITIONS.map(c => c[0]), loose:true },
+  Sealed: { label:"Scellé", color:"#f59e0b", grades:["Booster","Blister","Tripack","ETB","Display","Demi-display","Coffret","Bundle","Tin","Autre"], sealed:true, hidden:true }
 };
 const gLabel = g => (GRADERS[g] && GRADERS[g].label) || g;
 const isLoose = g => !!(GRADERS[g] && GRADERS[g].loose);
 function condName(code){ const c = CONDITIONS.find(x => x[0] === code); return c ? c[1] : code; }
-function gradeText(x){ return isLoose(x.grader) ? x.grade : gLabel(x.grader) + " " + x.grade; }
+const isSealed = g => !!(GRADERS[g] && GRADERS[g].sealed);
+function gradeText(x){ return isLoose(x.grader) || isSealed(x.grader) ? x.grade : gLabel(x.grader) + " " + x.grade; }
 
 let grader = "PSA";
 try { grader = localStorage.getItem("cardGrader") || "PSA"; } catch (e) {}
 if (!GRADERS[grader]) grader = "PSA";
 
 function renderChips(){
-  $("graderChips").innerHTML = Object.keys(GRADERS).map(g =>
+  $("graderChips").innerHTML = Object.keys(GRADERS).filter(g => !GRADERS[g].hidden).map(g =>
     `<button class="chip ${g === grader ? "on" : ""}" style="--gc:${GRADERS[g].color}" onclick="pickGrader('${g}')">${esc(gLabel(g))}</button>`).join("");
 }
 function fillGrades(g, keep){
@@ -146,6 +148,7 @@ function renderPhoto(){
     : '<div class="empty"><div>🃏</div>Pas encore de photo</div>') + cam;
 }
 function gradeClass(x){
+  if (isSealed(x.grader)) return "sealedB";
   if (isLoose(x.grader)) return "loose";
   const n = parseFloat(x.grade); return n >= 10 ? "g10" : n >= 9 ? "g9" : n >= 8 ? "g8" : "";
 }
@@ -838,7 +841,7 @@ async function addToVault(){
     id: "v" + Date.now(), grader: cur.grader, cert: cur.cert, name: cur.name, grade: cur.grade, lang: cur.lang, game: cur.game, set: cur.set || "",
     photo: cur.photo, price: isNaN(price) ? null : price, added: Date.now(),
     ref: cur.ref || null, priceKind: cur.priceKind || "normal", value: cur.value ?? null, valueSrc: cur.valueSrc || "", valueAt: cur.valueAt || Date.now(),
-    manualValue: null, qty: 1
+    manualValue: null, qty: 1, inv: ($("invSel") && $("invSel").value) || "Principal"
   });
   snapshot();
   await saveHist();
@@ -849,7 +852,11 @@ async function addToVault(){
 function setVFilter(f){ vFilter = f; renderVault(); }
 async function renderVault(){
   const q = ($("vSearch").value || "").toLowerCase();
-  const v = (await all("vault")).sort((a, b) => b.added - a.added);
+  const vAll = (await all("vault")).sort((a, b) => b.added - a.added);
+  if (vInv !== "Tous" && !getInvs().includes(vInv)) vInv = "Tous";
+  $("invChips").innerHTML = invChips(vAll);
+  const v = vInv === "Tous" ? vAll : vAll.filter(x => invOf(x) === vInv);
+  renderTop(v); renderChart(); fillInvSelects();
   $("vCount").textContent = v.reduce((s, x) => s + (x.qty || 1), 0);
   const paid = v.reduce((s, x) => s + (x.price || 0) * (x.qty || 1), 0);
   const worth = v.reduce((s, x) => s + (valueOf(x) || 0) * (x.qty || 1), 0);
@@ -873,20 +880,22 @@ async function renderVault(){
       ${badge(x)}
       <div class="b">
         <div class="t">${esc(x.name || "(sans nom)")}</div>
-        <div class="m">${isLoose(x.grader) ? (x.set ? esc(x.set) : "Loose") + " · " + esc(condName(x.grade)) : (x.cert ? "#" + esc(x.cert) : esc(gLabel(x.grader)))}${x.lang ? " · " + esc(x.lang) : ""}</div>
+        <div class="m">${isSealed(x.grader) ? "📦 Scellé" : isLoose(x.grader) ? (x.set ? esc(x.set) : "Loose") + " · " + esc(condName(x.grade)) : (x.cert ? "#" + esc(x.cert) : esc(gLabel(x.grader)))}${x.lang ? " · " + esc(x.lang) : ""}</div>
         ${valueLine(x)}
         <label class="mini">Payé</label>
         <input inputmode="decimal" placeholder="Prix payé €" value="${x.price ?? ""}" onchange="setPrice('${esc(x.id)}', this.value)">
         ${x.ref ? (x.hasHolo ? `<select class="kind" onchange="setKind('${esc(x.id)}', this.value)"><option value="normal" ${x.priceKind !== "holo" ? "selected" : ""}>Version normale</option><option value="holo" ${x.priceKind === "holo" ? "selected" : ""}>Holo / Reverse</option></select>` : "")
                 : `<label class="mini">Valeur estimée</label><input inputmode="decimal" placeholder="Valeur €" value="${x.manualValue ?? ""}" onchange="setManual('${esc(x.id)}', this.value)">`}
+        ${isSealed(x.grader) ? `<label class="mini">Quantité</label><input inputmode="numeric" value="${x.qty || 1}" onchange="setQty('${esc(x.id)}', this.value)">` : ""}
+        <select class="kind" onchange="moveInv('${esc(x.id)}', this.value)">${invOptions(invOf(x))}</select>
         <div class="acts">
-          <button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>
+          ${isSealed(x.grader) ? "" : `<button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>`}
           <button class="sq" onclick="delVault('${esc(x.id)}')">🗑</button>
         </div>
       </div>
     </div>`).join("") : (v.length ? '<div class="emptyV">Aucun résultat</div>'
       : '<div class="emptyV"><div>🗃</div>Ton Vault est vide.<br>Scanne une carte puis appuie sur « ＋ Ajouter ».</div>');
-  updatePill(v.length);
+  updatePill(vAll.length);
 }
 function valueOf(x){ return x.manualValue != null ? x.manualValue : (x.value != null ? x.value : null); }
 function valueLine(x){
@@ -981,6 +990,7 @@ function tab(t){
     $("nav" + n).classList.toggle("on", n === t);
   }
   if (t === "Vault") { renderVault().then(() => refreshPrices(false)); }
+  if (t === "Scan") fillInvSelects();
   if (t === "Lib") { if (!lib.stack.length) libOpen(); else libRender(); }
   window.scrollTo(0, 0);
   if (scanning && t !== "Scan") stopScan();
@@ -1000,5 +1010,5 @@ $("cert").addEventListener("keydown", e => { if (e.key === "Enter") manualCert()
   } catch (e) {}
   fillForm(); renderHist();
   updatePill((await all("vault")).length);
-  loadConfig();
+  loadConfig(); fillInvSelects(); snapshot();
 })();

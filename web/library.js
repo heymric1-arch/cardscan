@@ -178,7 +178,9 @@ async function libCard(i){
       <div><label>État</label><select id="sheetCond">${cond}</select></div>
       <div><label>Prix payé</label><input id="sheetPaid" inputmode="decimal" placeholder="€"></div>
     </div>
+    <label>Inventaire</label><select id="sheetInv"></select>
     <button class="ok full" style="margin-top:12px;padding:15px" onclick="libAdd()">＋ Ajouter au Vault</button>`;
+  fillInvSelects();
   $("sheet").classList.remove("hide");
   try {
     const p = await fetchPrice(c.ref); c.price = p;
@@ -193,7 +195,7 @@ async function libAdd(){
   await put("vault", {
     id: "v" + Date.now(), grader: "Loose", cert: "", name: c.name + " " + c.numTxt + (c.alt ? " Parallel" : ""), grade: $("sheetCond").value,
     lang: langMap[c.ref.lang] || "", game: c.game, set: c.setName, photo: c.img, price: isNaN(paid) ? null : paid, added: Date.now(),
-    ref: c.ref, priceKind: "normal", value: c.price ? c.price.eur : null, valueSrc: c.price ? c.price.src : "", valueAt: Date.now(), manualValue: null, qty: 1
+    ref: c.ref, priceKind: "normal", value: c.price ? c.price.eur : null, valueSrc: c.price ? c.price.src : "", valueAt: Date.now(), manualValue: null, qty: 1, inv: $("sheetInv").value || "Principal"
   });
   c.qty++; snapshot(); closeSheet(); renderSetGrid(); updatePill((await all("vault")).length);
   toast("Ajouté au Vault ✅");
