@@ -6,7 +6,7 @@ function tab(t){
     $("tab" + n).classList.toggle("hide", n !== t);
     $("nav" + n).classList.toggle("on", n === t);
   }
-  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); autoHealth(); }
+  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); autoHealth(); renderCondSettings(); }
   if (t === "Scan") fillInvSelects();
   if (t === "Sales") renderSales();
   checkBackup(); if (t === "Vault") { renderBackupInfo(); renderErrLog(); }

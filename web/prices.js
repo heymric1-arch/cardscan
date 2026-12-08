@@ -40,11 +40,44 @@ async function fetchPrice(ref, kind = "normal"){
   }
   return null;
 }
+/* ---------- décote selon l'état (cartes loose) : les prix Cardmarket/TCGplayer sont des prix d'état Near Mint ---------- */
+const COND_DEFAULT = { MT: 100, NM: 100, EX: 85, GD: 70, LP: 60, PL: 45, PO: 30 };
+function condFactors(){
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem("condFactors") || "{}") || {}; } catch (e) {}
+  return { ...COND_DEFAULT, ...o };
+}
+function condFactor(x){
+  if (!x || !isLoose(x.grader)) return 1;
+  const f = condFactors()[x.grade];
+  return typeof f === "number" && f >= 0 ? f / 100 : 1;
+}
+function adjValue(x, v){ return v == null ? null : Math.round(v * condFactor(x) * 100) / 100; }
+function setCondFactor(code, val){
+  const o = condFactors(), p = parseFloat(String(val).replace(",", "."));
+  o[code] = isNaN(p) ? COND_DEFAULT[code] : Math.max(0, Math.min(200, p));
+  try { localStorage.setItem("condFactors", JSON.stringify(o)); } catch (e) {}
+  renderCondSettings(); renderValue();
+  if (typeof renderVault === "function" && !$("tabVault").classList.contains("hide")) renderVault();
+  if (typeof snapshot === "function") snapshot();
+}
+function resetCondFactors(){ try { localStorage.removeItem("condFactors"); } catch (e) {} renderCondSettings(); renderValue(); if (typeof snapshot === "function") snapshot(); }
+function renderCondSettings(){
+  const box = $("condBox"); if (!box) return;
+  const f = condFactors();
+  box.innerHTML = CONDITIONS.map(([k, n]) => `<label class="condCell"><span>${k}<small> ${esc(n)}</small></span>
+      <span class="row" style="gap:4px;align-items:center"><input inputmode="decimal" value="${f[k]}" onchange="setCondFactor('${k}', this.value)" style="width:64px;text-align:right"> %</span></label>`).join("");
+}
+
 function renderValue(){
   const box = $("valueBox"); if (!box) return;
   if (!cur) { box.classList.add("hide"); return; }
   box.classList.remove("hide");
-  if (cur.value != null) box.innerHTML = `💶 Valeur marché : <b>${fmtEUR(cur.value)}</b> <span class="mut">· ${esc(cur.valueSrc || "")}${fxApprox && cur.valueSrc === "TCGplayer" ? " (≈ taux $)" : ""}</span>`;
+  if (cur.value != null) {
+    const manual = cur.valueSrc === "ta valeur", f = manual ? 1 : condFactor(cur), v = manual ? cur.value : adjValue(cur, cur.value);
+    box.innerHTML = `💶 Valeur ${f !== 1 ? "en état " + esc(cur.grade) : "marché"} : <b>${fmtEUR(v)}</b> <span class="mut">· ${esc(cur.valueSrc || "")}${fxApprox && cur.valueSrc === "TCGplayer" ? " (≈ taux $)" : ""}</span>` +
+      (f !== 1 ? `<br><span class="mut" style="font-size:12px">Prix Near Mint ${fmtEUR(cur.value)} × ${Math.round(f * 100)} % (réglable dans Vault → Prix selon l'état)</span>` : "");
+  }
   else if (cur.ref) box.innerHTML = '<span class="mut">💶 Pas de prix marché pour cette carte : tu pourras saisir une valeur dans le Vault.</span>';
   else if (!isLoose(cur.grader)) box.innerHTML = '<span class="mut">💶 Carte gradée : saisis sa valeur estimée dans le Vault.</span>';
   else box.innerHTML = '<span class="mut">💶 Choisis la version de la carte (reconnaissance) pour obtenir son prix.</span>';

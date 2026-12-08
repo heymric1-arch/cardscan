@@ -73,14 +73,16 @@ async function renderVault(){
       : '<div class="emptyV"><div>🗃</div>Ton Vault est vide.<br>Scanne une carte puis appuie sur « ＋ Ajouter ».</div>');
   updatePill(vAll.length);
 }
-function valueOf(x){ return x.manualValue != null ? x.manualValue : (x.value != null ? x.value : null); }
+function valueOf(x){ return x.manualValue != null ? x.manualValue : (x.value != null ? adjValue(x, x.value) : null); }
 function valueLine(x){
   const v = valueOf(x);
   if (v == null) return `<div class="val mut">${x.ref ? "Pas de prix marché" : "Valeur : —"}</div>`;
   let g = "";
   if (x.price != null) { const d = v - x.price; g = ` <span class="${d >= 0 ? "pos" : "neg"}">${d >= 0 ? "+" : "−"}${fmtEUR(Math.abs(d))}</span>`; }
   const sus = x.priceSuspect ? `<div class="mut" style="font-size:11px">⚠️ nouveau prix suspect (${fmtEUR(x.priceSuspect)}) ignoré</div>` : "";
-  return `<div class="val">${fmtEUR(v)}${g}</div>${sus}`;
+  const f = x.manualValue == null ? condFactor(x) : 1;
+  const nm = f !== 1 ? `<div class="mut" style="font-size:11px">${esc(x.grade)} · NM ${fmtEUR(x.value)} × ${Math.round(f * 100)} %</div>` : "";
+  return `<div class="val">${fmtEUR(v)}${g}</div>${nm}${sus}`;
 }
 async function setManual(id, val){
   const x = (await all("vault")).find(v => v.id === id); if (!x) return;
@@ -144,7 +146,7 @@ async function openVault(id){
   const x = (await all("vault")).find(v => v.id === id); if (!x) return;
   cur = { id: x.cert ? "c" + x.grader + x.cert : "h" + Date.now(), grader: x.grader, cert: x.cert, name: x.name, grade: x.grade,
           lang: x.lang, game: x.game, set: x.set || "", photo: x.photo, ts: Date.now(), saved: true,
-          ref: x.ref || null, priceKind: x.priceKind || "normal", value: valueOf(x), valueSrc: x.manualValue != null ? "ta valeur" : (x.valueSrc || ""), valueAt: x.valueAt };
+          ref: x.ref || null, priceKind: x.priceKind || "normal", value: x.manualValue != null ? x.manualValue : (x.value ?? null), valueSrc: x.manualValue != null ? "ta valeur" : (x.valueSrc || ""), valueAt: x.valueAt };
   tab("Scan"); fillForm(); $("msg").innerHTML = ""; window.scrollTo(0, 0);
 }
 async function delVault(id){

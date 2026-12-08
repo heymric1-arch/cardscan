@@ -73,7 +73,7 @@ let editTimer;
 function onEdit(){
   if (!cur) newCurrent(isLoose(grader) ? "" : $("cert").value.replace(/\D/g, ""));
   cur.name = $("name").value.trim(); cur.grade = $("grade").value; cur.lang = $("lang").value; cur.game = $("game").value;
-  updateLinks(); updateRecoUI();
+  updateLinks(); updateRecoUI(); renderValue();
   $("addZone").classList.remove("hide");
   clearTimeout(editTimer); editTimer = setTimeout(saveHist, 600);
 }

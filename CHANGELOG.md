@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 27 — Prix selon l'état
+- Les prix marché (Near Mint) sont ajustés selon l'état des cartes loose : MT/NM 100 %, EX 85 %, GD 70 %, LP 60 %, PL 45 %, PO 30 % par défaut, réglables dans Vault → Prix selon l'état.
+- Vault, total, graphique, top cartes et ventes utilisent la valeur ajustée ; une valeur saisie à la main n'est jamais modifiée.
+
 ## 26 — IA plus robuste
 - Lecture de la réponse IA tolérante (texte autour, ```json, guillemets typographiques, virgule en trop, réponse coupée) ; si un modèle répond mal, le suivant est essayé ; le texte brut est gardé dans le journal d'erreurs.
 - Recherche par numéro : plan B par les séries de même taille si la recherche directe ne donne rien.
