@@ -8,6 +8,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body><main>
+<div id="backupBanner" class="backupBanner hide">
+  <div id="backupMsg" style="flex:1"></div>
+  <div class="bkBtns">
+    <button class="bkGo" onclick="exportData()">💾 Sauvegarder</button>
+    <button class="bkLater" onclick="snoozeBackup()">Plus tard</button>
+  </div>
+</div>
 
 <!-- ====================== SCANNER ====================== -->
 <section id="tabScan">
@@ -205,12 +212,21 @@
     <button id="keyDel" class="ghost tiny hide" style="margin-top:8px" onclick="saveKey(true)">Retirer la clé</button>
   </div>
   <div class="card">
-    <div class="title">Sauvegarde</div>
-    <div class="mut">Tes données sont dans Chrome : exporte de temps en temps.</div>
+    <div class="title">💾 Sauvegarde</div>
+    <div class="mut">Tes données (collection, ventes, photos) ne sont que dans Chrome : garde une copie ailleurs.</div>
+    <div id="backupInfo" style="margin-top:8px;font-size:14px"></div>
     <div class="links two">
-      <button onclick="exportData()">⬇ Exporter</button>
-      <button onclick="$('importInput').click()">⬆ Importer</button>
+      <button class="primary" onclick="exportData()">💾 Enregistrer sur le tél</button>
+      <button onclick="shareBackup()">📤 Envoyer (Drive, mail…)</button>
     </div>
+    <div class="row" style="margin-top:10px;align-items:center">
+      <div class="mut" style="font-size:13px;flex:1">Me le rappeler</div>
+      <select id="bkEvery" style="flex:1" onchange="setBackupEvery(this.value)">
+        <option value="1">chaque jour</option><option value="3">tous les 3 jours</option><option value="7">chaque semaine</option><option value="14">toutes les 2 semaines</option><option value="30">chaque mois</option>
+      </select>
+    </div>
+    <button class="ghost tiny" style="margin-top:10px" onclick="$('importInput').click()">⬆ Restaurer une sauvegarde</button>
+    <div class="mut" style="font-size:12px;margin-top:8px">Sur PC : envoie-la-toi par mail ou Drive, ou branche le téléphone et copie le fichier du dossier Téléchargements.</div>
     <input id="importInput" type="file" accept="application/json,.json" class="hide" onchange="importData(this)">
   </div>
 </section>

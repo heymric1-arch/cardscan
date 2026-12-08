@@ -89,8 +89,13 @@ function tx(store, mode, fn){
     t.onerror = () => rej(t.error);
   });
 }
-const put = (store, obj) => tx(store, "readwrite", s => s.put(obj));
-const del = (store, id) => tx(store, "readwrite", s => s.delete(id));
+function markChange(store){
+  if (store !== "vault" && store !== "sales") return;
+  try { localStorage.setItem("bkChanges", String((+localStorage.getItem("bkChanges") || 0) + 1)); } catch (e) {}
+}
+const put = (store, obj) => { markChange(store); return tx(store, "readwrite", s => s.put(obj)); };
+const putSilent = (store, obj) => tx(store, "readwrite", s => s.put(obj));      // mise à jour de prix : pas une « modification »
+const del = (store, id) => { markChange(store); return tx(store, "readwrite", s => s.delete(id)); };
 const clearStore = store => tx(store, "readwrite", s => s.clear());
 function norm(x){ if (!x.grader) x.grader = "PSA"; if (x.game === undefined) x.game = "Pokemon"; return x; }
 const all = async store => { const r = await tx(store, "readonly", s => s.getAll()); return store === "snapshots" || store === "sales" ? r : r.map(norm); };
@@ -931,7 +936,7 @@ async function setKind(id, kind){
 async function refreshOne(x){
   try {
     const p = await fetchPrice(x.ref, x.priceKind || "normal");
-    if (p) { x.value = p.eur; x.valueSrc = p.src; x.hasHolo = !!p.hasHolo; x.valueAt = Date.now(); await put("vault", x); }
+    if (p) { x.value = p.eur; x.valueSrc = p.src; x.hasHolo = !!p.hasHolo; x.valueAt = Date.now(); await putSilent("vault", x); }
   } catch (e) {}
 }
 let refreshing = false;
@@ -979,13 +984,51 @@ async function delVault(id){
 }
 
 /* ---------- Sauvegarde ---------- */
+async function backupFile(){
+  const data = { app: "cardScan", version: 6, date: new Date().toISOString(), vault: await all("vault"), history: await all("history"), snapshots: await all("snapshots"), sales: await all("sales") };
+  const n = new Date(), stamp = dateVal(n) + "_" + String(n.getHours()).padStart(2, "0") + "h" + String(n.getMinutes()).padStart(2, "0");
+  return new File([JSON.stringify(data)], "cardscan_sauvegarde_" + stamp + ".json", { type: "application/json" });
+}
+function backupDone(){
+  try { localStorage.setItem("bkLast", String(Date.now())); localStorage.setItem("bkChanges", "0"); localStorage.removeItem("bkSnooze"); } catch (e) {}
+  checkBackup(); renderBackupInfo();
+}
 async function exportData(){
-  const data = { app: "cardScan", version: 5, date: new Date().toISOString(), vault: await all("vault"), history: await all("history"), snapshots: await all("snapshots"), sales: await all("sales") };
-  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+  const f = await backupFile();
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "card_vault_" + new Date().toISOString().slice(0, 10) + ".json";
+  a.href = URL.createObjectURL(f); a.download = f.name;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  backupDone(); toast("💾 Sauvegarde enregistrée dans Téléchargements");
+}
+async function shareBackup(){
+  const f = await backupFile();
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: "Sauvegarde Card Scan" }); backupDone(); toast("💾 Sauvegarde envoyée"); }
+    catch (e) { if (e.name !== "AbortError") toast("Partage impossible : utilise Exporter"); }
+  } else { toast("Partage non disponible ici : fichier enregistré à la place"); exportData(); }
+}
+/* --- rappel de sauvegarde --- */
+function bkState(){
+  const g = k => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
+  return { last: g("bkLast"), changes: g("bkChanges"), snooze: g("bkSnooze"), every: g("bkEvery") || 7 };
+}
+function checkBackup(){
+  const b = $("backupBanner"); if (!b) return;
+  const s = bkState(), now = Date.now(), days = s.last ? Math.floor((now - s.last) / 864e5) : null;
+  const due = s.changes > 0 && (!s.last || now - s.last > s.every * 864e5 || s.changes >= 25) && now > s.snooze;
+  b.classList.toggle("hide", !due);
+  if (due) $("backupMsg").innerHTML = s.last
+    ? `💾 <b>Sauvegarde conseillée</b><br><span>Dernière il y a ${days} jour${days > 1 ? "s" : ""} · ${s.changes} modification${s.changes > 1 ? "s" : ""} depuis</span>`
+    : `💾 <b>Tu n'as jamais sauvegardé</b><br><span>${s.changes} modification${s.changes > 1 ? "s" : ""} uniquement dans Chrome</span>`;
+}
+function snoozeBackup(){ try { localStorage.setItem("bkSnooze", String(Date.now() + 864e5)); } catch (e) {} checkBackup(); }
+function setBackupEvery(v){ try { localStorage.setItem("bkEvery", v); } catch (e) {} checkBackup(); renderBackupInfo(); }
+function renderBackupInfo(){
+  const el = $("backupInfo"); if (!el) return;
+  const s = bkState();
+  el.innerHTML = s.last ? `Dernière sauvegarde : <b>${new Date(s.last).toLocaleDateString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b>${s.changes ? ` · ${s.changes} modif. depuis` : " · à jour ✅"}`
+                        : '<span class="err">Aucune sauvegarde pour l\'instant</span>';
+  const sel = $("bkEvery"); if (sel) sel.value = String(s.every);
 }
 function importData(input){
   const f = input.files && input.files[0]; if (!f) return;
@@ -1012,6 +1055,7 @@ function tab(t){
   if (t === "Vault") { renderVault().then(() => refreshPrices(false)); }
   if (t === "Scan") fillInvSelects();
   if (t === "Sales") renderSales();
+  checkBackup(); if (t === "Vault") renderBackupInfo();
   if (t !== "Scan" && typeof sellMode !== "undefined" && sellMode) cancelSellMode();
   if (t === "Lib") { if (!lib.stack.length) libOpen(); else libRender(); }
   window.scrollTo(0, 0);
@@ -1032,5 +1076,5 @@ $("cert").addEventListener("keydown", e => { if (e.key === "Enter") manualCert()
   } catch (e) {}
   fillForm(); renderHist();
   updatePill((await all("vault")).length);
-  loadConfig(); fillInvSelects(); snapshot();
+  loadConfig(); fillInvSelects(); snapshot(); checkBackup(); renderBackupInfo();
 })();
