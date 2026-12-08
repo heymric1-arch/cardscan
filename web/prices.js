@@ -8,20 +8,31 @@ async function getFx(){
   try { const d = await (await fetch("/api/fx")).json(); if (d.USD_EUR) { fxUSD = d.USD_EUR; return fxUSD; } } catch (e) {}
   fxApprox = true; return 0.9;
 }
-function cmValue(cm, kind){
+/* Les chiffres Cardmarket relayés par TCGdex sont parfois aberrants (ex. tendance à 0,02 € pour une carte à 60 €).
+   On écarte la tendance si elle est très loin des moyennes, et on signale un prix peu fiable si les chiffres divergent trop. */
+function median(a){ const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+function cmPick(cm, kind){
   if (!cm) return null;
-  const sfx = kind === "holo" ? "-holo" : "";
-  for (const k of ["trend", "avg30", "avg7", "avg"]) { const v = cm[k + sfx]; if (typeof v === "number" && v > 0) return v; }
-  return null;
+  const sfx = kind === "holo" ? "-holo" : "", num = k => { const v = cm[k + sfx]; return typeof v === "number" && v > 0 ? v : null; };
+  const trend = num("trend"), avgs = ["avg30", "avg7", "avg1", "avg"].map(num).filter(v => v != null);
+  const all = trend != null ? [trend, ...avgs] : avgs;
+  if (!all.length) return null;
+  const med = median(all);
+  let eur, doubtful = false;
+  if (trend != null && (avgs.length < 2 || (trend >= med / 3 && trend <= med * 3))) eur = trend;
+  else { eur = avgs.length ? median(avgs) : trend; doubtful = trend != null; }
+  if (all.length >= 2 && Math.max(...all) / Math.min(...all) > 4) doubtful = true;
+  return { eur: Math.round(eur * 100) / 100, doubtful };
 }
+function cmValue(cm, kind){ const r = cmPick(cm, kind); return r ? r.eur : null; }
 async function fetchPrice(ref, kind = "normal"){
   if (!ref) return null;
   if (ref.src === "tcgdex") {
     const d = await tcg(ref.lang + "/cards/" + encodeURIComponent(ref.id));
     const cm = d.pricing && d.pricing.cardmarket, hasHolo = cmValue(cm, "holo") != null;
-    let v = cmValue(cm, kind);
-    if (v == null && kind === "normal" && hasHolo) v = cmValue(cm, "holo");
-    if (v != null) return { eur: v, src: "Cardmarket", hasHolo };
+    let r = cmPick(cm, kind);
+    if (r == null && kind === "normal" && hasHolo) r = cmPick(cm, "holo");
+    if (r != null) return { eur: r.eur, src: r.doubtful ? "Cardmarket ⚠️ prix peu fiable" : "Cardmarket", hasHolo, doubtful: r.doubtful };
     const tp = d.pricing && d.pricing.tcgplayer;
     const o = tp && Object.values(tp).find(x => x && typeof x === "object" && x.marketPrice);
     if (o) return { eur: o.marketPrice * await getFx(), src: "TCGplayer", hasHolo };

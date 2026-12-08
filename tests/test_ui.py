@@ -419,3 +419,16 @@ def test_access_code_screen(browser, server):
     assert not pg.is_visible("#login")          # reste connecté
     assert not errors, errors
     ctx.close()
+
+
+def test_cardmarket_outlier_trend_ignored(app):
+    # cas réel Léviator HGSS 123 : tendance TCGdex à 0,02 € alors que les moyennes sont vers 20-30 €
+    app.mock("**/api/tcgdex/**", lambda r: {"pricing": {"cardmarket": {
+        "avg": 16.49, "trend": 0.02, "avg1": 22.95, "avg7": 24.87, "avg30": 28.94,
+        "avg-holo": 32.83, "trend-holo": 23.52, "avg1-holo": 5, "avg7-holo": 25.52, "avg30-holo": 18.04}}})
+    app.open()
+    p = app.js("fetchPrice({src:'tcgdex', lang:'fr', id:'hgss1-123'})")
+    assert p["eur"] > 15 and p["doubtful"] is True and "peu fiable" in p["src"]
+    app.mock("**/api/tcgdex/**", lambda r: {"pricing": {"cardmarket": {"avg": 10, "trend": 11, "avg7": 10.5, "avg30": 12}}})
+    p = app.js("fetchPrice({src:'tcgdex', lang:'fr', id:'x-1'})")
+    assert p["eur"] == 11 and p["doubtful"] is False

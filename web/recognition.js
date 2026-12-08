@@ -221,7 +221,7 @@ function showCands(list, toks, label){
       const p = await fetchPrice(c.ref);
       if (candList !== list0) return;
       c.price = p;
-      const el = $("cp" + i); if (el) el.innerHTML = p && p.eur != null ? fmtEUR(p.eur) : '<span class="mut">pas de prix</span>';
+      const el = $("cp" + i); if (el) el.innerHTML = p && p.eur != null ? (p.doubtful ? "≈ " + fmtEUR(p.eur) + ' <span title="Chiffres Cardmarket incohérents : vérifie sur Cardmarket">⚠️</span>' : fmtEUR(p.eur)) : '<span class="mut">pas de prix</span>';
     } catch (e) { const el = $("cp" + i); if (el) el.innerHTML = ""; }
   });
 }

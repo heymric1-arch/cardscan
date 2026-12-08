@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 29 — Prix Cardmarket aberrants
+- La tendance Cardmarket (via TCGdex) est écartée quand elle est très loin des moyennes 1/7/30 jours (ex. 0,02 € pour une carte à plusieurs dizaines d'euros) : la médiane des moyennes est utilisée.
+- Quand les chiffres divergent trop, le prix est marqué « ⚠️ prix peu fiable » (à vérifier sur Cardmarket).
+
 ## 28 — Poor à 20 %
 - Défaut de l'état Poor abaissé à 20 % du prix Near Mint (plus proche des annonces Cardmarket sur les cartes chères).
 - Seuls les pourcentages modifiés à la main sont enregistrés : les futurs changements de défauts s'appliquent automatiquement.
