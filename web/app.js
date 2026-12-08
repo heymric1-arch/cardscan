@@ -647,7 +647,9 @@ function openSlabCam(){
 async function openCam(keepMode){
   if (keepMode !== true) camMode = "card";
   $("camBox").classList.toggle("slab", camMode === "slab");
-  $("camHint").textContent = camMode === "slab" ? "Cadre toute la dalle, étiquette en haut · évite les reflets"
+  $("camBox").classList.toggle("sealed", camMode === "sealed");
+  $("camHint").textContent = camMode === "sealed" ? "Cadre tous les produits scellés · bien éclairés, de face"
+                         : camMode === "slab" ? "Cadre toute la dalle, étiquette en haut · évite les reflets"
                                                : "Cadre la carte entière, sans reflet · touche l'écran pour la mise au point";
   if (scanning) stopScan();
   try {
@@ -716,7 +718,7 @@ let capturing = false;
 async function captureCam(){
   const v = $("camVideo"); if (!v.videoWidth || capturing) return;
   capturing = true; $("camHint").textContent = "📸 Capture en haute qualité… ne bouge pas";
-  const vw = v.videoWidth, vh = v.videoHeight, r = frameRect();
+  const vw = v.videoWidth, vh = v.videoHeight, r = camMode === "sealed" ? { x0: 0, y0: 0, x1: 1, y1: 1 } : frameRect();
   const preview = cropFrac(v, vw, vh, r);          // secours immédiat
   let canvas = null;
   try {
@@ -748,6 +750,7 @@ function photoFromFile(input){
   input.value = "";
 }
 function handleImage(img){
+  if (camMode === "sealed") { camMode = "card"; identifySealed(img); return; }
   (async () => {
     if (!cur) newCurrent(isLoose(grader) ? "" : $("cert").value.replace(/\D/g, ""));
     cur.photo = shrink(img, img.naturalWidth, img.naturalHeight);
@@ -888,6 +891,9 @@ async function renderVault(){
                 : `<label class="mini">Valeur estimée</label><input inputmode="decimal" placeholder="Valeur €" value="${x.manualValue ?? ""}" onchange="setManual('${esc(x.id)}', this.value)">`}
         ${isSealed(x.grader) ? `<label class="mini">Quantité</label><input inputmode="numeric" value="${x.qty || 1}" onchange="setQty('${esc(x.id)}', this.value)">` : ""}
         <select class="kind" onchange="moveInv('${esc(x.id)}', this.value)">${invOptions(invOf(x))}</select>
+        <label class="mini">Acheté le</label>
+        <input type="date" class="dateIn" value="${dateVal(x.buyDate || x.added)}" onchange="setBuyDate('${esc(x.id)}', this.value)">
+        <div class="added">Ajoutée le ${new Date(x.added || Date.now()).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}</div>
         <div class="acts">
           ${isSealed(x.grader) ? "" : `<button class="blue" onclick="openVault('${esc(x.id)}')">Voir</button>`}
           <button class="sq" onclick="delVault('${esc(x.id)}')">🗑</button>
@@ -940,6 +946,12 @@ async function snapshot(){
     await put("snapshots", { day, value: v.reduce((s, x) => s + (valueOf(x) || 0) * (x.qty || 1), 0),
       paid: v.reduce((s, x) => s + (x.price || 0) * (x.qty || 1), 0), count: v.length, ts: Date.now() });
   } catch (e) {}
+}
+function dateVal(t){ const d = new Date(t || Date.now()); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+async function setBuyDate(id, val){
+  const x = (await all("vault")).find(v => v.id === id); if (!x || !val) return;
+  const [y, m, d] = val.split("-").map(Number); x.buyDate = new Date(y, m - 1, d, 12).getTime();
+  await put("vault", x); toast("Date d'achat enregistrée");
 }
 function updatePill(n){ $("vaultPill").textContent = "🗃 " + n + (n > 1 ? " cartes" : " carte"); }
 async function setPrice(id, val){

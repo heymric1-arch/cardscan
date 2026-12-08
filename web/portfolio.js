@@ -158,3 +158,94 @@ async function setQty(id, val){
   const x = (await all("vault")).find(v => v.id === id); if (!x) return;
   x.qty = Math.max(1, parseInt(val, 10) || 1); await put("vault", x); snapshot(); renderVault();
 }
+
+/* ---------- Scellé : reconnaissance IA de plusieurs produits sur une photo ---------- */
+function openSealedScan(){
+  if (!aiOn) { toast("Ajoute d'abord ta clé IA (Vault → ⚙️ IA Claude)"); return; }
+  $("sheetBody").innerHTML = `
+    <div class="title">✨ Scanner du scellé</div>
+    <div class="mut">Prends en photo un ou plusieurs produits (displays, ETB, boosters…) : l'IA les repère et compte les exemplaires.</div>
+    <div class="links two" style="margin-top:14px">
+      <button class="ai" onclick="sealedCam()">📷 Prendre une photo</button>
+      <button onclick="sealedGallery()">🖼 Galerie</button>
+    </div>
+    <button class="ghost tiny" style="margin-top:12px" onclick="openSealed()">✎ Ajouter à la main plutôt</button>`;
+  $("sheet").classList.remove("hide");
+}
+function sealedCam(){ closeSheet(); tab("Scan"); camMode = "sealed"; openCam(true); }
+function sealedGallery(){ closeSheet(); camMode = "sealed"; $("photoInput").click(); }
+let sealedFound = [], sealedImg = "";
+async function identifySealed(img){
+  sealedImg = shrink(img, img.naturalWidth, img.naturalHeight);
+  tab("Vault");
+  $("sheetBody").innerHTML = `<div class="title">✨ Analyse du scellé</div><div class="card mut"><span class="spin"></span>L'IA repère les produits…</div>`;
+  $("sheet").classList.remove("hide");
+  try {
+    const r = await fetch("/api/identify", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: toDataURL(img), mode: "sealed" }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("Erreur " + r.status));
+    sealedFound = (d.items || []).map(x => ({ ...x, quantity: Math.max(1, parseInt(x.quantity, 10) || 1), on: true }));
+    renderSealedFound();
+  } catch (e) {
+    $("sheetBody").innerHTML = `<div class="title">✨ Analyse du scellé</div><div class="card err">IA : ${esc(e.message)}</div>
+      <button class="ghost tiny" onclick="openSealedScan()">Réessayer</button>`;
+  }
+}
+const GAME_TXT = { Pokemon: "Pokémon", OnePiece: "One Piece", Riftbound: "Riftbound" };
+function renderSealedFound(){
+  if (!sealedFound.length) {
+    $("sheetBody").innerHTML = `<div class="title">✨ Analyse du scellé</div><div class="card mut">Aucun produit reconnu sur cette photo. Essaie de plus près, bien éclairé, de face.</div>
+      <button class="ghost tiny" onclick="openSealedScan()">Réessayer</button> <button class="ghost tiny" onclick="openSealed()">Ajouter à la main</button>`;
+    return;
+  }
+  const types = GRADERS.Sealed.grades;
+  $("sheetBody").innerHTML = `
+    <div class="title">✨ ${sealedFound.length} produit${sealedFound.length > 1 ? "s" : ""} repéré${sealedFound.length > 1 ? "s" : ""}</div>
+    <div class="mut">Vérifie, corrige, indique les prix, puis ajoute.</div>
+    ${sealedImg ? `<img src="${sealedImg}" class="sealedShot" onclick="viewPhoto(this.src)">` : ""}
+    ${sealedFound.map((x, i) => `
+      <div class="sealItem ${x.on ? "" : "offItem"}">
+        <label class="chk"><input type="checkbox" ${x.on ? "checked" : ""} onchange="sealedFound[${i}].on=this.checked; this.closest('.sealItem').classList.toggle('offItem', !this.checked); sealedCount()"> 
+          <span class="mut">${esc(GAME_TXT[x.game] || "")}${x.language && x.language !== "Other" ? " · " + esc(x.language) : ""}${x.confidence < 0.6 ? ' · <span class="err">à vérifier</span>' : ""}</span></label>
+        <input value="${esc(x.name || "")}" oninput="sealedFound[${i}].name=this.value" placeholder="Nom du produit">
+        <div class="row">
+          <div><select onchange="sealedFound[${i}].type=this.value">${types.map(t => `<option ${t === x.type ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+          <div style="flex:.6"><input inputmode="numeric" value="${x.quantity}" oninput="sealedFound[${i}].quantity=Math.max(1, parseInt(this.value,10)||1)" placeholder="Qté"></div>
+        </div>
+        <div class="row">
+          <div><input inputmode="decimal" placeholder="Payé / unité €" oninput="sealedFound[${i}].paid=this.value"></div>
+          <div><input inputmode="decimal" placeholder="Valeur / unité €" oninput="sealedFound[${i}].val=this.value"></div>
+        </div>
+        <div class="links two" style="margin-top:6px">
+          <a class="btn primary tinyBtn" target="_blank" onclick="this.href=sealedEbay(${i})">eBay vendues</a>
+          <a class="btn cm tinyBtn" target="_blank" onclick="this.href='https://www.cardmarket.com/fr/'+(sealedFound[${i}].game==='OnePiece'?'OnePiece':'Pokemon')+'/Products/Search?searchString='+encodeURIComponent(sealedFound[${i}].name||'')">Cardmarket</a>
+        </div>
+      </div>`).join("")}
+    <label>Inventaire</label><select id="sealInv"></select>
+    <button id="sealAddAll" class="ok full" style="margin-top:12px;padding:15px" onclick="addSealedFound()"></button>`;
+  fillInvSelects(); sealedCount();
+}
+function sealedCount(){
+  const n = sealedFound.filter(x => x.on).reduce((s, x) => s + x.quantity, 0);
+  const b = $("sealAddAll"); if (b) { b.textContent = n ? `＋ Ajouter ${n} produit${n > 1 ? "s" : ""} au Vault` : "Rien de sélectionné"; b.disabled = !n; }
+}
+function sealedEbay(i){
+  const x = sealedFound[i];
+  return "https://www.ebay.fr/sch/i.html?_nkw=" + encodeURIComponent([GAME_TXT[x.game] || "", x.name, x.language === "Other" ? "" : x.language].filter(Boolean).join(" ")) + "&LH_Sold=1&LH_Complete=1&_sop=13";
+}
+async function addSealedFound(){
+  const num = v => { const p = parseFloat(String(v || "").replace(",", ".")); return isNaN(p) ? null : p; };
+  const inv = $("sealInv").value || "Principal";
+  let n = 0, t = Date.now();
+  for (const x of sealedFound.filter(x => x.on && (x.name || "").trim())) {
+    await put("vault", {
+      id: "v" + (t++), grader: "Sealed", cert: "", name: x.name.trim(), grade: x.type || "Autre",
+      lang: ["FR", "EN", "JP"].includes(x.language) ? x.language : "", game: GAME_MAP[x.game] ?? "", set: x.set || "",
+      photo: sealedImg, price: num(x.paid), added: Date.now(), ref: null, value: null, valueSrc: "", valueAt: Date.now(),
+      manualValue: num(x.val), qty: x.quantity, inv
+    });
+    n += x.quantity;
+  }
+  closeSheet(); snapshot(); renderVault(); toast(n + " produit" + (n > 1 ? "s" : "") + " ajouté" + (n > 1 ? "s" : "") + " ✅");
+}

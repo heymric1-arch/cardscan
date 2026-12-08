@@ -139,6 +139,22 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
 Si un champ est illisible, mets "" plutôt que d'inventer. Pour le certificat, recopie chaque chiffre exactement."""
 
 
+SEALED_PROMPT = """Cette photo montre un ou plusieurs produits SCELLÉS de jeux de cartes à collectionner
+(boosters, blisters, tripacks, ETB / coffrets dresseur d'élite, displays, demi-displays, coffrets, bundles, tins…).
+Repère CHAQUE produit distinct visible. Regroupe les produits strictement identiques en indiquant leur quantité.
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
+{"items": [
+  {"name": "nom complet du produit tel qu'on le chercherait en vente, dans la langue du produit (ex. « Display Écarlate et Violet – Évolutions Prismatiques »)",
+   "type": "Booster" | "Blister" | "Tripack" | "ETB" | "Display" | "Demi-display" | "Coffret" | "Bundle" | "Tin" | "Autre",
+   "game": "Pokemon" | "OnePiece" | "Riftbound" | "Other",
+   "set": "extension / série si identifiable, sinon \"\"",
+   "language": "FR" | "EN" | "JP" | "Other",
+   "quantity": nombre entier,
+   "confidence": nombre entre 0 et 1}
+]}
+N'invente pas de produit : ne liste que ce qui est réellement visible. Si rien n'est identifiable, renvoie {"items": []}."""
+
+
 def get_key():
     k = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if k:
@@ -160,14 +176,14 @@ def save_key(k):
 
 
 def identify(image_b64, media_type="image/jpeg", mode="card"):
-    prompt = SLAB_PROMPT if mode == "slab" else AI_PROMPT
+    prompt = {"slab": SLAB_PROMPT, "sealed": SEALED_PROMPT}.get(mode, AI_PROMPT)
     key = get_key()
     if not key:
         return 400, {"error": "Aucune clé API Claude enregistrée."}
     last = None
     for model in MODELS:
         body = json.dumps({
-            "model": model, "max_tokens": 500,
+            "model": model, "max_tokens": 1500 if mode == "sealed" else 500,
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
                 {"type": "text", "text": prompt}]}],
@@ -227,7 +243,8 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^data:(image/(?:jpeg|png|webp));base64,(.+)$", img, re.S)
             if not m:
                 return self._json(400, {"error": "Image manquante"})
-            code, obj = identify(m.group(2), m.group(1), "slab" if payload.get("mode") == "slab" else "card")
+            mode = payload.get("mode") if payload.get("mode") in ("slab", "sealed") else "card"
+            code, obj = identify(m.group(2), m.group(1), mode)
             return self._json(code, obj)
         if self.path == "/api/key":
             k = str(payload.get("key", "")).strip()

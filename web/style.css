@@ -242,3 +242,16 @@ nav button { padding:12px 6px; font-size:13px; }
 .topItem .tv { font-size:13px; font-weight:700; color:var(--ok); }
 .badge.sealedB { background:linear-gradient(135deg,#fcd34d,#f59e0b); color:#3a2300; }
 #invChips { margin-bottom:4px; }
+
+/* v17 : scan de scellé */
+#camBox.sealed .frame { display:none; }
+.sealedShot { display:block; width:100%; max-height:200px; object-fit:cover; border-radius:12px; margin:12px 0 4px; cursor:zoom-in; }
+.sealItem { border:1px solid var(--line); border-radius:14px; padding:10px; margin-top:10px; background:var(--in); }
+.sealItem input, .sealItem select { margin-top:6px; padding:10px; font-size:15px; background:var(--card); }
+.sealItem.offItem { opacity:.45; }
+.chk { display:flex; align-items:center; gap:8px; margin:0; text-transform:none; letter-spacing:0; font-weight:500; }
+.chk input { width:auto; margin:0; }
+.tinyBtn { padding:9px !important; font-size:13px !important; }
+button:disabled { opacity:.4; }
+.vcard .dateIn { font-size:13px; padding:7px 8px; border-radius:10px; }
+.vcard .added { font-size:11px; color:var(--mut); margin-top:6px; }
