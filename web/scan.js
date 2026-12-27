@@ -16,7 +16,9 @@ async function setCert(cert, photo){
   else { newCurrent(cert); if (photo) cur.photo = photo; }
   cur.saved = true;
   fillForm(); await saveHist();
-  $("msg").innerHTML = cert ? `<div class="card mut">${esc(gLabel(grader))} #${esc(cert)} ${prev ? "(déjà scanné)" : ""} : ouvre la fiche officielle, puis tape le nom.</div>` : "";
+  const psa = grader === "PSA" && cert;
+  $("msg").innerHTML = cert ? `<div class="card mut">${esc(gLabel(grader))} #${esc(cert)} ${prev ? "(déjà scanné)" : ""} : ${psa ? "la fiche PSA s'affiche ci-dessous." : "ouvre la fiche officielle, puis tape le nom."}</div>` : "";
+  if (psa) loadPSA();
 }
 function manualCert(){ const c = $("cert").value.replace(/\D/g, ""); if (c) setCert(c); }
 
@@ -40,10 +42,10 @@ function fillForm(){
   const G = GRADERS[c.grader];
   if (!G.loose && c.cert && c.cert.length >= 5) {
     enable($("certLink"), G.lookup(c.cert));
-    $("certLink").textContent = "🔎 Fiche " + gLabel(c.grader) + " #" + c.cert;
+    $("certLink").textContent = "🔎 Fiche " + gLabel(c.grader) + " #" + c.cert + (c.grader === "PSA" ? " · estimation & ventes" : "");
     $("certHint").textContent = G.direct ? "" : "Pas de lien direct pour " + gLabel(c.grader) + " : le numéro est copié, colle-le sur leur site si besoin.";
   } else { disable($("certLink")); $("certLink").textContent = "🔎 Ouvrir la fiche officielle"; $("certHint").textContent = ""; }
-  renderPhoto(); updateLinks(); renderValue();
+  renderPhoto(); updateLinks(); renderValue(); renderPSA();
   $("addZone").classList.toggle("hide", !cur);
 }
 
@@ -322,6 +324,7 @@ async function renderHist(){
 async function openHist(id){
   const x = (await all("history")).find(h => h.id === id); if (!x) return;
   cur = x; cur.saved = true; fillForm(); $("msg").innerHTML = ""; window.scrollTo(0, 0);
+  loadPSA();
 }
 async function delHist(id){ await del("history", id); renderHist(); }
 async function clearHist(){ if (confirm("Vider tout l'historique ? (le Vault n'est pas touché)")) { await clearStore("history"); renderHist(); } }

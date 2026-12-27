@@ -308,3 +308,13 @@ nav button { padding:12px 2px; font-size:12px; }
 .condGrid { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; }
 .condCell { display:flex; justify-content:space-between; align-items:center; font-size:14px; }
 .condCell small { color:var(--mut, #8a8fa3); font-size:11px; }
+
+/* fiche PSA */
+.psaPics { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+.psaPics img { width:100%; border-radius:10px; background:#14171d; aspect-ratio:3/5; object-fit:contain; }
+.psaGrid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px; }
+.psaGrid div { background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:12px; padding:10px 6px; text-align:center; }
+.psaGrid span { display:block; font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.03em; }
+.psaGrid b { font-family:"Space Grotesk",sans-serif; font-size:17px; }
+.psaDesc { margin-top:10px; font-size:14px; }
+.psaHint { margin-top:10px; font-size:13px; color:var(--mut); line-height:1.45; }

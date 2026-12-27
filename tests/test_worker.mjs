@@ -36,7 +36,7 @@ test("l'API exige le code d'accès", async () => {
   const sc = ok.headers.get("Set-Cookie");
   assert.match(sc, /HttpOnly/); assert.match(sc, /Secure/); assert.match(sc, /SameSite=Strict/);
   COOKIE = sc.split(";")[0];
-  assert.deepEqual(await (await call("/api/config", {}, COOKIE)).json(), { ai: false, hosted: true });
+  assert.deepEqual(await (await call("/api/config", {}, COOKIE)).json(), { ai: false, psa: false, hosted: true });
   assert.equal((await call("/api/config", {}, "cs_auth=bidon")).status, 401);
 });
 
@@ -117,4 +117,34 @@ test("IA : réponse entourée de texte / ```json / virgule en trop, puis modèle
   const d2 = await r2.json();
   assert.equal(r2.status, 502); assert.match(d2.error, /illisible.*pas de JSON/);
   delete env.ANTHROPIC_API_KEY; routes = {};
+});
+
+test("PSA : sans jeton → aide ; fiche + photos normalisées et mises en cache ; erreurs claires", async () => {
+  const login = await call("/api/login", { method: "POST", body: JSON.stringify({ code: "s3cret" }) });
+  const ck = (login.headers.get("set-cookie") || "").split(";")[0];
+  let r = await call("/api/psa/cert/71533770", {}, ck);
+  assert.equal(r.status, 400); assert.equal((await r.json()).noToken, true);
+  env.PSA_TOKEN = "tok";
+  let calls = 0, auth = "";
+  routes = {
+    "GetByCertNumber/71533770": (u, o) => { calls++; auth = o.headers.Authorization; return new Response(JSON.stringify({ IsValidRequest: true, ServerMessage: "Request successful",
+      PSACert: { CertNumber: "71533770", Year: "2001", Brand: "POKEMON JAPANESE E-SERIES SPLIT EARTH", CardNumber: "002", Subject: "CHIKORITA", Variety: "1ST EDITION",
+                 CardGrade: "MINT 9", GradeDescription: "MINT 9", TotalPopulation: 829, PopulationHigher: 1093, SpecID: 123 } })); },
+    "GetImagesByCertNumber/71533770": new Response(JSON.stringify([{ IsFrontImage: false, ImageURL: "https://img.test/back.jpg" }, { IsFrontImage: true, ImageURL: "https://img.test/front.jpg" }])),
+    "GetByCertNumber/11111111": new Response(JSON.stringify({ IsValidRequest: false, ServerMessage: "No data found" })),
+    "GetByCertNumber/22222222": new Response("{}", { status: 429 }),
+    "GetByCertNumber/33333333": new Response("{}", { status: 401 }),
+  };
+  r = await call("/api/psa/cert/71533770", {}, ck);
+  const d = await r.json();
+  assert.equal(r.status, 200); assert.equal(auth, "bearer tok");
+  assert.equal(d.grade, "MINT 9"); assert.equal(d.pop, 829); assert.equal(d.popHigher, 1093); assert.equal(d.subject, "CHIKORITA");
+  assert.equal(d.front, "https://img.test/front.jpg"); assert.equal(d.back, "https://img.test/back.jpg");
+  await call("/api/psa/cert/71533770", {}, ck);
+  assert.equal(calls, 1, "2e appel servi par le cache (quota PSA préservé)");
+  assert.equal((await call("/api/psa/cert/11111111", {}, ck)).status, 404);
+  r = await call("/api/psa/cert/22222222", {}, ck); assert.equal(r.status, 429); assert.match((await r.json()).error, /100/);
+  r = await call("/api/psa/cert/33333333", {}, ck); assert.equal(r.status, 502); assert.match((await r.json()).error, /Jeton PSA refusé/);
+  assert.equal((await call("/api/psa/cert/abc", {}, ck)).status, 404);
+  delete env.PSA_TOKEN; routes = {};
 });

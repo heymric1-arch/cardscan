@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 30 — Fiche PSA dans l'app
+- En tapant ou scannant un n° de certificat PSA (code-barres, photo de la dalle), l'app affiche la fiche officielle : note, population, pop plus haute, photos recto/verso de la dalle.
+- Nom, note, langue, jeu et série sont remplis automatiquement (la note officielle fait foi ; un nom déjà saisi n'est pas remplacé).
+- API publique PSA : jeton gratuit à mettre en secret PSA_TOKEN dans Cloudflare (ou variable PSA_TOKEN / fichier ~/.psa_token pour Termux). 100 recherches par jour : fiches gardées en cache 24 h et avec la carte.
+- L'estimation PSA et l'historique des ventes ne sont pas fournis par l'API : le bouton « Fiche PSA » les ouvre sur psacard.com.
+
 ## 29 — Prix Cardmarket aberrants
 - La tendance Cardmarket (via TCGdex) est écartée quand elle est très loin des moyennes 1/7/30 jours (ex. 0,02 € pour une carte à plusieurs dizaines d'euros) : la médiane des moyennes est utilisée.
 - Quand les chiffres divergent trop, le prix est marqué « ⚠️ prix peu fiable » (à vérifier sur Cardmarket).

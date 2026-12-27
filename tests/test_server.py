@@ -137,6 +137,42 @@ class Models(unittest.TestCase):
         self.assertIn("claude-haiku-9-0", c)
 
 
+class PSA(unittest.TestCase):
+    CERT = {"IsValidRequest": True, "PSACert": {"CertNumber": "71533770", "Brand": "POKEMON JAPANESE E-SERIES", "Subject": "CHIKORITA",
+            "CardNumber": "002", "CardGrade": "MINT 9", "TotalPopulation": 829, "PopulationHigher": 1093}}
+    IMGS = [{"IsFrontImage": True, "ImageURL": "https://img.test/f.jpg"}, {"IsFrontImage": False, "ImageURL": "https://img.test/b.jpg"}]
+
+    def setUp(self):
+        srv.TCG_CACHE.clear()
+        os.environ["PSA_TOKEN"] = "tok"
+
+    def tearDown(self):
+        urllib.request.urlopen = REAL_URLOPEN
+        os.environ.pop("PSA_TOKEN", None)
+
+    def test_without_token(self):
+        os.environ.pop("PSA_TOKEN")
+        self.assertEqual(srv.psa_cert("71533770")[0], 400)
+
+    def test_cert_and_images_normalised_then_cached(self):
+        n = []
+        def table(u):
+            n.append(u)
+            return json.dumps(self.IMGS if "Images" in u else self.CERT).encode()
+        urllib.request.urlopen = fake_urlopen(table)
+        code, d = srv.psa_cert("71533770")
+        self.assertEqual(code, 200)
+        self.assertEqual((d["grade"], d["pop"], d["popHigher"], d["front"], d["back"]), ("MINT 9", 829, 1093, "https://img.test/f.jpg", "https://img.test/b.jpg"))
+        srv.psa_cert("71533770")
+        self.assertEqual(len(n), 2)
+
+    def test_unknown_cert_and_quota(self):
+        urllib.request.urlopen = fake_urlopen(lambda u: b'{"IsValidRequest": false, "ServerMessage": "No data found"}')
+        self.assertEqual(srv.psa_cert("11111111")[0], 404)
+        urllib.request.urlopen = fake_urlopen(lambda u: urllib.error.HTTPError(u, 429, "quota", {}, None))
+        self.assertEqual(srv.psa_cert("22222222")[0], 429)
+
+
 class HttpRoutes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -7,6 +7,7 @@
    Secrets à créer dans Cloudflare (Settings → Variables and Secrets) :
      ACCESS_CODE        ton code d'accès personnel (obligatoire)
      ANTHROPIC_API_KEY  ta clé Claude (optionnelle : sans elle, pas d'IA)
+     PSA_TOKEN          ton jeton PSA, gratuit sur psacard.com/publicapi (optionnel : note, pop et photos des dalles PSA)
    ===================================================================== */
 
 const ASSETS = /*__ASSETS__*/{};
@@ -128,6 +129,58 @@ async function fxRate(ctx){
   return old ? +old : null;
 }
 
+/* ---------- PSA : fiche du certificat (API officielle, jeton gratuit, 100 recherches/jour) ---------- */
+const PSA_API = "https://api.psacard.com/publicapi/cert/";
+const toNum = v => { const n = parseInt(String(v ?? "").replace(/\D/g, ""), 10); return isNaN(n) ? null : n; };
+function psaImages(d){
+  const list = Array.isArray(d) ? d : d && typeof d === "object" ? (d.Images || d.images || d.ImageList || Object.values(d).find(Array.isArray) || []) : [];
+  let front = "", back = "";
+  for (const o of list) {
+    const u = typeof o === "string" ? o : o && (o.ImageURL || o.ImageUrl || o.imageUrl || o.url || Object.values(o).find(v => typeof v === "string" && /^https:\/\//.test(v)));
+    if (!u || !/^https:\/\//.test(u)) continue;
+    const isFront = o && typeof o === "object" && "IsFrontImage" in o ? !!o.IsFrontImage : !front;
+    if (isFront && !front) front = u; else if (!back) back = u;
+  }
+  return { front, back };
+}
+function psaNorm(d, imgs, cert){
+  const c = d && (d.PSACert || d.psaCert);
+  if (!c || !(c.CertNumber || c.CardGrade || c.Subject)) return null;
+  return { cert: String(c.CertNumber || cert), grade: c.CardGrade || "", gradeDesc: c.GradeDescription || "",
+           year: c.Year || "", brand: c.Brand || "", subject: c.Subject || "", number: c.CardNumber || "", variety: c.Variety || "",
+           category: c.Category || "", label: c.LabelType || "", specId: c.SpecID || null,
+           pop: toNum(c.TotalPopulation), popHigher: toNum(c.PopulationHigher), popQual: toNum(c.TotalPopulationWithQualifier),
+           ...psaImages(imgs), at: Date.now() };
+}
+async function psaCert(cert, env, ctx){
+  if (!env.PSA_TOKEN) return json({ error: "Jeton PSA non configuré", noToken: true }, 400);
+  const key = "psa:" + cert, hit = await cacheGet(key);
+  if (hit != null) return new Response(hit, { headers: { "Content-Type": MIME.json } });
+  const h = { ...UA, Authorization: "bearer " + env.PSA_TOKEN.trim() };
+  let err;
+  try {
+    const r = await fetch(PSA_API + "GetByCertNumber/" + cert, { headers: h });
+    if (r.status === 401 || r.status === 403) return json({ error: "Jeton PSA refusé : recrée-le sur psacard.com/publicapi et remets-le dans Cloudflare (PSA_TOKEN)." }, 502);
+    if (r.status === 429) return json({ error: "Limite PSA atteinte (100 recherches par jour) : réessaie demain.", quota: true }, 429);
+    if (r.status === 404) return json({ error: "Certificat introuvable chez PSA : vérifie le numéro." }, 404);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = validJSON(await r.text());
+    if (!d) throw new Error("réponse illisible (format changé ?)");
+    if (d.IsValidRequest === false || !(d.PSACert || d.psaCert))
+      return json({ error: /no data|not found|invalid/i.test(d.ServerMessage || "") || !d.ServerMessage ? "Certificat introuvable chez PSA : vérifie le numéro." : "PSA : " + d.ServerMessage }, 404);
+    let imgs = null;
+    try { const ri = await fetch(PSA_API + "GetImagesByCertNumber/" + cert, { headers: h }); if (ri.ok) imgs = validJSON(await ri.text()); } catch (e) {}
+    const out = psaNorm(d, imgs, cert);
+    if (!out) throw new Error("format changé : plus de fiche de certificat");
+    const text = JSON.stringify(out);
+    ctx.waitUntil(cachePut(key, text, 24 * 3600));
+    return new Response(text, { headers: { "Content-Type": MIME.json } });
+  } catch (e) { err = e.message; }
+  const old = await staleGet(key);
+  return old != null ? new Response(old, { headers: { "Content-Type": MIME.json, "X-CardScan-Stale": "1" } })
+                     : json({ error: "PSA injoignable : " + err }, 502);
+}
+
 /* ---------- IA Claude ---------- */
 async function modelCandidates(env, ctx){
   const out = (env.CARDSCAN_MODELS || "").split(",").filter(Boolean);
@@ -210,6 +263,7 @@ async function health(env, ctx){
       return d[0] && (d[0].card_name || d[0].name) ? ["ok", "cartes One Piece OK"] : ["err", "format changé : plus de nom de carte"]; },
     "tcgcsv (scellé)": async () => { const l = csvList(await get(TCGCSV + "categories")) || [];
       return l.some(c => c.categoryId === 3) ? ["ok", "catalogue du scellé OK"] : ["err", "format changé : catégories introuvables"]; },
+    "PSA (certificats)": async () => env.PSA_TOKEN ? ["ok", "jeton configuré (non testé ici pour ne pas user le quota de 100/jour)"] : ["off", "jeton non configuré"],
     "Taux $→€": async () => { const r = await fxRate(ctx); return r ? ["ok", `1 $ = ${r.toFixed(3)} €`] : ["err", "taux indisponible"]; },
     "IA Claude": async () => {
       if (!env.ANTHROPIC_API_KEY) return ["off", "clé non configurée"];
@@ -231,7 +285,7 @@ async function health(env, ctx){
 const TCG_PATH = /^\/api\/tcgdex\/((?:fr|en|ja)\/(?:cards|sets|series)(?:\/[\w.\-]+)?)$/;
 const OP_PATH = /^\/api\/optcg\/((?:sets|decks|promos)\/card\/[A-Z0-9\-]+\/|(?:sets|decks)\/[A-Za-z0-9\-]+\/|allSetCards\/|allSTCards\/|allSets\/|allDecks\/)$/;
 
-export { parseAIJSON };
+export { parseAIJSON, psaNorm };
 export default {
   async fetch(req, env, ctx){
     const url = new URL(req.url), path = url.pathname;
@@ -258,7 +312,7 @@ export default {
     if (getCookie(req, "cs_auth") !== token) return json({ error: "Code d'accès requis", auth: true }, 401, { "X-CardScan-Auth": "1" });
 
     try {
-      if (path === "/api/config") return json({ ai: !!env.ANTHROPIC_API_KEY, hosted: true });
+      if (path === "/api/config") return json({ ai: !!env.ANTHROPIC_API_KEY, psa: !!env.PSA_TOKEN, hosted: true });
       if (path === "/api/key") return json({ error: "En ligne, la clé se règle dans Cloudflare (secret ANTHROPIC_API_KEY)." }, 400);
       if (path === "/api/identify" && req.method === "POST") return await identify(req, env, ctx);
       if (path === "/api/fx") { const r = await fxRate(ctx); return json({ USD_EUR: r }, r ? 200 : 502); }
@@ -266,6 +320,7 @@ export default {
       let m;
       if ((m = TCG_PATH.exec(path))) { const k = m[1] + url.search; return await relay("tcgdex:" + k, "https://api.tcgdex.net/v2/" + k, ttlFor(k), ctx); }
       if ((m = OP_PATH.exec(path))) return await relay("optcg:" + m[1], "https://optcgapi.com/api/" + m[1], ttlFor(m[1]), ctx);
+      if ((m = /^\/api\/psa\/cert\/(\d{5,10})$/.exec(path))) return await psaCert(m[1], env, ctx);
       if ((m = /^\/api\/sealed\/groups\/([a-z\-]+)$/.exec(path))) return await sealedGroups(m[1], ctx);
       if ((m = /^\/api\/sealed\/(\d+)\/(\d+)$/.exec(path))) return await sealedProducts(m[1], m[2], ctx);
     } catch (e) {

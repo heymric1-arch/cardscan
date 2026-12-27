@@ -401,6 +401,7 @@ async function identifySlab(img, barcode = ""){
       <br><span class="mut">Vérifie la note et le cert avant d'ajouter au Vault.</span>
       <button class="ghost tiny" style="margin-top:8px" onclick="lastImg && identifySlab(lastImg, '${esc(barcode)}')">🔄 Relire</button></div>`;
     toast("Étiquette lue ✨");
+    if (g === "PSA" && cert) loadPSA();
   } catch (e) {
     logError("IA dalle", e);
     $("msg").innerHTML = '<div class="card err">IA : ' + esc(e.message) + '</div>';

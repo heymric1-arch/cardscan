@@ -241,6 +241,111 @@ def fx_usd_eur():
     return float(json.loads(old)) if old else None
 
 
+# ---------- PSA : fiche du certificat (API officielle, jeton gratuit, 100 recherches/jour) ----------
+PSA_API = "https://api.psacard.com/publicapi/cert/"
+PSA_TOKEN_FILE = os.path.expanduser("~/.psa_token")
+
+
+def psa_token():
+    t = os.environ.get("PSA_TOKEN", "").strip()
+    if t:
+        return t
+    try:
+        with open(PSA_TOKEN_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _to_num(v):
+    d = re.sub(r"\D", "", str(v if v is not None else ""))
+    return int(d) if d else None
+
+
+def psa_images(d):
+    if isinstance(d, list):
+        lst = d
+    elif isinstance(d, dict):
+        lst = d.get("Images") or d.get("images") or d.get("ImageList") or next((v for v in d.values() if isinstance(v, list)), [])
+    else:
+        lst = []
+    front = back = ""
+    for o in lst:
+        if isinstance(o, str):
+            u = o
+        elif isinstance(o, dict):
+            u = o.get("ImageURL") or o.get("ImageUrl") or o.get("imageUrl") or o.get("url") or next(
+                (v for v in o.values() if isinstance(v, str) and v.startswith("https://")), "")
+        else:
+            u = ""
+        if not u or not u.startswith("https://"):
+            continue
+        is_front = bool(o["IsFrontImage"]) if isinstance(o, dict) and "IsFrontImage" in o else not front
+        if is_front and not front:
+            front = u
+        elif not back:
+            back = u
+    return {"front": front, "back": back}
+
+
+def psa_norm(d, imgs, cert):
+    c = (d or {}).get("PSACert") or (d or {}).get("psaCert")
+    if not isinstance(c, dict) or not (c.get("CertNumber") or c.get("CardGrade") or c.get("Subject")):
+        return None
+    return {"cert": str(c.get("CertNumber") or cert), "grade": c.get("CardGrade") or "", "gradeDesc": c.get("GradeDescription") or "",
+            "year": c.get("Year") or "", "brand": c.get("Brand") or "", "subject": c.get("Subject") or "",
+            "number": c.get("CardNumber") or "", "variety": c.get("Variety") or "", "category": c.get("Category") or "",
+            "label": c.get("LabelType") or "", "specId": c.get("SpecID"),
+            "pop": _to_num(c.get("TotalPopulation")), "popHigher": _to_num(c.get("PopulationHigher")),
+            "popQual": _to_num(c.get("TotalPopulationWithQualifier")), **psa_images(imgs), "at": int(time.time() * 1000)}
+
+
+def psa_cert(cert):
+    token = psa_token()
+    if not token:
+        return 400, {"error": "Jeton PSA non configuré", "noToken": True}
+    key = "psa:" + cert
+    hit = cache_get(key, 24 * 3600)
+    if hit is not None:
+        return 200, hit
+    headers = {"User-Agent": "CardScan/1.0", "Accept": "application/json", "Authorization": "bearer " + token}
+
+    def get(method):
+        req = urllib.request.Request(PSA_API + method + "/" + cert, headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return valid_json(r.read())
+
+    try:
+        d = get("GetByCertNumber")
+        if d is None:
+            raise ValueError("réponse illisible (format changé ?)")
+        if d.get("IsValidRequest") is False or not (d.get("PSACert") or d.get("psaCert")):
+            sm = d.get("ServerMessage") or ""
+            return 404, {"error": "Certificat introuvable chez PSA : vérifie le numéro." if not sm or re.search(r"no data|not found|invalid", sm, re.I) else "PSA : " + sm}
+        try:
+            imgs = get("GetImagesByCertNumber")
+        except Exception:
+            imgs = None
+        out = psa_norm(d, imgs, cert)
+        if not out:
+            raise ValueError("format changé : plus de fiche de certificat")
+        cache_put(key, out)
+        stale_save(key, out)
+        return 200, out
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return 502, {"error": "Jeton PSA refusé : recrée-le sur psacard.com/publicapi."}
+        if e.code == 429:
+            return 429, {"error": "Limite PSA atteinte (100 recherches par jour) : réessaie demain.", "quota": True}
+        if e.code == 404:
+            return 404, {"error": "Certificat introuvable chez PSA : vérifie le numéro."}
+        err = f"HTTP {e.code}"
+    except Exception as e:
+        err = str(e)
+    old = stale_load(key, "PSA")
+    return (200, json.loads(old)) if old else (502, {"error": "PSA injoignable : " + err})
+
+
 # ---------- IA Claude (reconnaissance des cartes) ----------
 KEY_FILE = os.path.expanduser("~/.anthropic_key")
 MODELS = [m for m in os.environ.get("CARDSCAN_MODELS", "").split(",") if m] or ["claude-haiku-5-5", "claude-sonnet-5-5"]
@@ -534,7 +639,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/config":
-            return self._json(200, {"ai": bool(get_key())})
+            return self._json(200, {"ai": bool(get_key()), "psa": bool(psa_token())})
+        m = re.fullmatch(r"/api/psa/cert/(\d{5,10})", self.path)
+        if m:
+            code, obj = psa_cert(m.group(1))
+            return self._json(code, obj)
         m = re.fullmatch(r"/api/sealed/groups/([a-z\-]+)", self.path)
         if m:
             try:

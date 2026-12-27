@@ -432,3 +432,35 @@ def test_cardmarket_outlier_trend_ignored(app):
     app.mock("**/api/tcgdex/**", lambda r: {"pricing": {"cardmarket": {"avg": 10, "trend": 11, "avg7": 10.5, "avg30": 12}}})
     p = app.js("fetchPrice({src:'tcgdex', lang:'fr', id:'x-1'})")
     assert p["eur"] == 11 and p["doubtful"] is False
+
+
+def test_psa_cert_sheet_fills_card(app):
+    app.mock("**/api/psa/cert/71533770", {"cert": "71533770", "grade": "MINT 9", "gradeDesc": "MINT 9", "year": "2001",
+             "brand": "POKEMON JAPANESE E-SERIES SPLIT EARTH", "subject": "CHIKORITA", "number": "002", "variety": "",
+             "pop": 829, "popHigher": 1093, "front": "", "back": "", "at": int(time.time() * 1000)})
+    pg = app.open()
+    pg.click("button.chip:has-text('PSA')")
+    pg.fill("#cert", "71533770")
+    pg.click("text=OK")
+    pg.wait_for_timeout(800)
+    box = pg.inner_text("#psaBox")
+    assert "829" in box and "1" in box and "MINT 9" in box
+    assert pg.input_value("#name") == "Chikorita 002"
+    assert pg.input_value("#grade") == "9" and pg.input_value("#lang") == "JP"
+    assert "estimation" in pg.inner_text("#certLink")
+    # rouvrir depuis l'historique ne refait pas d'appel à PSA
+    n = {"c": 0}
+    app.mock("**/api/psa/cert/71533770", lambda req: n.__setitem__("c", n["c"] + 1) or {"error": "x"}, 500)
+    pg.click("#hist .info")
+    pg.wait_for_timeout(400)
+    assert n["c"] == 0 and "829" in pg.inner_text("#psaBox")
+
+
+def test_psa_without_token_shows_help(app):
+    app.mock("**/api/psa/cert/**", {"error": "Jeton PSA non configuré", "noToken": True}, 400)
+    pg = app.open()
+    pg.click("button.chip:has-text('PSA')")
+    pg.fill("#cert", "71533770")
+    pg.click("text=OK")
+    pg.wait_for_timeout(600)
+    assert "PSA_TOKEN" in pg.inner_text("#psaBox")
