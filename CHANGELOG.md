@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 32 — Beckett visible
+- La gradation BGS s'affiche « Beckett » dans la liste (la recherche eBay garde « BGS »).
+
 ## 31 — Beckett
 - BGS : le bouton « Fiche » ouvre la vérification officielle Beckett (au lieu d'une recherche Google) et copie le n° de série à coller. Beckett n'offre pas d'API publique : pas de pop automatique comme pour PSA.
 
