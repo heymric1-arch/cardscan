@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "30";
+const APP_VERSION = "31";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */
@@ -60,7 +60,8 @@ const google = (g, c) => "https://www.google.com/search?q=" + encodeURIComponent
 const GRADERS = {
   PSA:   { color:"#e2232e", grades:NUM, lookup:c => "https://www.psacard.com/cert/" + c + "/psa", direct:true },
   CGC:   { color:"#2f6fe4", grades:["10 Perfect","10 Pristine", ...NUM], lookup:c => "https://www.cgccards.com/certlookup/" + c + "/", direct:true },
-  BGS:   { color:"#a8a9ad", grades:["10 Black Label","10 Pristine", ...NUM], lookup:c => google("Beckett BGS", c) },
+  BGS:   { color:"#a8a9ad", grades:["10 Black Label","10 Pristine", ...NUM], lookup:c => "https://www.beckett.com/grading/card-lookup",
+           hint:"Beckett n'a pas d'accès automatique : le n° est copié, colle-le dans « Serial number » (choisis BGS) sur la page Beckett." },
   PCA:   { color:"#1d4ed8", grades:["10+", ...NUM], lookup:c => google("PCA grading", c) },
   Aura:  { label:"Collect Aura", color:"#8b5cf6", grades:NUM, lookup:c => google("Collect Aura", c) },
   CCC:   { color:"#0ea5a4", grades:NUM, lookup:c => google("CCC grading", c) },

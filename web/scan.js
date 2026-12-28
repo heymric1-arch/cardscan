@@ -43,7 +43,7 @@ function fillForm(){
   if (!G.loose && c.cert && c.cert.length >= 5) {
     enable($("certLink"), G.lookup(c.cert));
     $("certLink").textContent = "🔎 Fiche " + gLabel(c.grader) + " #" + c.cert + (c.grader === "PSA" ? " · estimation & ventes" : "");
-    $("certHint").textContent = G.direct ? "" : "Pas de lien direct pour " + gLabel(c.grader) + " : le numéro est copié, colle-le sur leur site si besoin.";
+    $("certHint").textContent = G.direct ? "" : G.hint || "Pas de lien direct pour " + gLabel(c.grader) + " : le numéro est copié, colle-le sur leur site si besoin.";
   } else { disable($("certLink")); $("certLink").textContent = "🔎 Ouvrir la fiche officielle"; $("certHint").textContent = ""; }
   renderPhoto(); updateLinks(); renderValue(); renderPSA();
   $("addZone").classList.toggle("hide", !cur);

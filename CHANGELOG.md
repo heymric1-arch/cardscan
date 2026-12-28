@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 31 — Beckett
+- BGS : le bouton « Fiche » ouvre la vérification officielle Beckett (au lieu d'une recherche Google) et copie le n° de série à coller. Beckett n'offre pas d'API publique : pas de pop automatique comme pour PSA.
+
 ## 30 — Fiche PSA dans l'app
 - En tapant ou scannant un n° de certificat PSA (code-barres, photo de la dalle), l'app affiche la fiche officielle : note, population, pop plus haute, photos recto/verso de la dalle.
 - Nom, note, langue, jeu et série sont remplis automatiquement (la note officielle fait foi ; un nom déjà saisi n'est pas remplacé).
