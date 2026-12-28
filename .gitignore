@@ -3,3 +3,5 @@ __pycache__/
 .anthropic_key
 *.json.bak
 .DS_Store
+.pytest_cache/
+.psa_token

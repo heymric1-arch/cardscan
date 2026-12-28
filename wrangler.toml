@@ -1,0 +1,8 @@
+# Déploiement automatique depuis GitHub (Cloudflare → Workers → cardscan → Settings → Build → Connect)
+# Cloudflare publie dist/worker.js à chaque push sur main. Les secrets (ACCESS_CODE, ANTHROPIC_API_KEY, PSA_TOKEN)
+# restent ceux réglés dans le tableau de bord : ils ne sont jamais dans ce dépôt.
+name = "cardscan"
+main = "dist/worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+keep_vars = true
