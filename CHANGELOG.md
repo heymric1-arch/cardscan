@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 35 — Recherche PSA officielle
+- « Pop » ouvre la recherche de psacard.com (liste des cartes avec leur numéro) au lieu du 1er résultat DuckDuckGo, qui pouvait ouvrir une autre carte (ex. Pikachu BW-P 229).
+- Noms de séries alignés sur ceux de PSA (BW-P = Black & White Promo, S-P = S Promo), numéros sur 3 chiffres, « 101/109 » → 101.
+
 ## 34 — Lien PSA direct, sans IA
 - « Pop » affiche tout de suite un lien qui ouvre la fiche PSA de la carte (1er résultat DuckDuckGo limité à psacard.com/spec) : gratuit, sans attente.
 - Les chiffres dans l'app via l'IA deviennent optionnels (bouton ✨), avec une seule recherche web au lieu de trois.

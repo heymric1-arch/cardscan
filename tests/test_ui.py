@@ -475,7 +475,7 @@ def test_pop_by_card_name(app):
     pg.fill("#popQ", "Eevee (SM-P 399)")
     pg.click("#popBtn")
     # lien direct immédiat, aucun appel à l'IA
-    assert pg.get_attribute("#popBox a.primary", "href") == "https://duckduckgo.com/?q=%5Csite%3Apsacard.com%2Fspec%2Fpsa%20Eevee%20Japanese%20SM%20Promo%20399"
+    assert pg.get_attribute("#popBox a.primary", "href") == "https://www.psacard.com/auctionprices/search?q=Eevee%20Japanese%20SM%20Promo%20399"
     assert "**/api/psa/find" not in app.sent
     pg.click("#popAI")
     pg.wait_for_timeout(400)
@@ -483,7 +483,10 @@ def test_pop_by_card_name(app):
     assert json.loads(app.sent["**/api/psa/find"])["q"] == "Eevee (SM-P 399)"
     assert "480" in box and "170" in box and "700" in box and "69 %" in box and "PSA 8 : 22" in box and "<b>HOLO</b>" in box and "PSA 7" not in box
     assert pg.get_attribute("#popBox a.primary", "href") == "https://www.psacard.com/spec/psa/2858315"
-    assert app.js("popWords('Eevee (SM-P 399)')") == "Eevee Japanese SM Promo 399"
+    for q, w in (("Eevee (SM-P 399)", "Eevee Japanese SM Promo 399"), ("Pikachu (BW-P 229)", "Pikachu Japanese Black & White Promo 229"),
+                 ("Pretend Comedian Pikachu 407/SM-P", "Pretend Comedian Pikachu 407 Japanese SM Promo"), ("Mewtwo ex 101/109", "Mewtwo ex 101"),
+                 ("Pikachu SV-P 1", "Pikachu Japanese SV Promo 001"), ("Pikachu (S-P 227)", "Pikachu Japanese S Promo 227")):
+        assert app.js("popWords(%s)" % json.dumps(q)) == w
     # sans jeton PSA : chiffres du web avec leur source
     app.mock("**/api/psa/find", {**base, "pop": None, "popError": "Jeton PSA non configuré",
                                  "web": {"psa10": 409, "psa9": 137, "total": 546, "source": "https://cardwire.com/x", "date": ""}})
@@ -495,6 +498,6 @@ def test_pop_by_card_name(app):
     pg.click("#popBtn")
     pg.click("#popAI")
     pg.wait_for_timeout(400)
-    assert "Crédit API épuisé" in pg.inner_text("#popBox") and "duckduckgo.com" in pg.get_attribute("#popBox a.primary", "href")
+    assert "Crédit API épuisé" in pg.inner_text("#popBox") and "psacard.com/auctionprices/search" in pg.get_attribute("#popBox a.primary", "href")
     pg.click("button.chip:has-text('CGC')")
     assert not pg.is_visible("#popFind")

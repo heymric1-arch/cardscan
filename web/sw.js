@@ -1,6 +1,6 @@
 /* Card Scan · sw.js — permet d'installer l'app et de l'ouvrir hors ligne.
    Toujours le réseau d'abord (donc toujours la dernière version), la copie locale seulement sans connexion. */
-const CACHE = "cardscan-shell-v11";
+const CACHE = "cardscan-shell-v12";
 self.addEventListener("install", e => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {

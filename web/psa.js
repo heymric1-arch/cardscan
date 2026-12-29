@@ -84,15 +84,15 @@ function renderPSA(state){
 }
 
 /* ---------- Population par nom de carte ---------- */
-const PSA_PROMO = { "SM-P": "Japanese SM Promo", "SV-P": "Japanese SV Promo", "XY-P": "Japanese XY Promo", "BW-P": "Japanese BW Promo", "S-P": "Japanese Sword Shield Promo" };
-/** « Eevee (SM-P 399) » → « Eevee Japanese SM Promo 399 », le texte à coller dans la recherche PSA. */
+const PSA_PROMO = { "SM-P": "Japanese SM Promo", "SV-P": "Japanese SV Promo", "XY-P": "Japanese XY Promo", "BW-P": "Japanese Black & White Promo", "S-P": "Japanese S Promo" };
+/** Mots de PSA : « Pikachu (BW-P 229) » → « Pikachu Japanese Black & White Promo 229 » ; « Mewtwo ex 101/109 » → « Mewtwo ex 101 ». */
 function popWords(q){
-  let s = " " + q.replace(/[()/]/g, " ") + " ";
+  let s = " " + q.replace(/(\d)\s*\/\s*\d+/g, "$1").replace(/[()/#]/g, " ") + " ";
   for (const [k, v] of Object.entries(PSA_PROMO)) s = s.replace(new RegExp("\\s" + k + "\\s", "i"), " " + v + " ");
-  return s.replace(/\s+/g, " ").trim();
+  return s.replace(/\s+/g, " ").trim().replace(/ (\d{1,2})$/, (m, n) => " " + n.padStart(3, "0"));      // PSA écrit #001
 }
-/** Lien gratuit et sans IA : « \\ » demande à DuckDuckGo d'ouvrir directement le 1er résultat parmi les fiches PSA. */
-const popDirect = q => "https://duckduckgo.com/?q=" + encodeURIComponent("\\site:psacard.com/spec/psa " + popWords(q));
+/** Recherche de PSA : la liste des cartes avec leur numéro (gratuit, sans IA). */
+const popDirect = q => "https://www.psacard.com/auctionprices/search?q=" + encodeURIComponent(popWords(q));
 let popRun = 0;
 function showPopLink(){
   const q = $("popQ").value.trim(), box = $("popBox");
@@ -100,13 +100,13 @@ function showPopLink(){
   popRun++; $("popQ").blur();
   box.classList.remove("hide");
   box.innerHTML = `<div class="sectionT">📊 Population PSA</div><div class="psaDesc">${esc(q)}</div>${popLinks(q)}
-    <div class="mut" style="font-size:13px;margin-top:8px">Sur la page PSA, touche « Population ». Vérifie que le numéro est bien celui de ta carte.</div>
+    <div class="mut" style="font-size:13px;margin-top:8px">Dans la liste PSA, touche la carte qui a le bon numéro (souvent la première), puis « Population ».</div>
     <button id="popAI" class="ghost tiny" style="margin-top:10px" onclick="findPop()">✨ Afficher les chiffres ici (IA, payant)</button>`;
 }
 function popLinks(q, specId){
   const direct = specId ? "https://www.psacard.com/spec/psa/" + encodeURIComponent(specId) : popDirect(q);
   return `<div class="links" style="margin-top:12px">
-    <a class="btn primary" target="_blank" rel="noopener" href="${esc(direct)}">🔎 Ouvrir la fiche PSA</a>
+    <a class="btn primary" target="_blank" rel="noopener" href="${esc(direct)}">${specId ? "🔎 Ouvrir la fiche PSA" : "🔎 Chercher sur PSA"}</a>
     <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent("site:psacard.com " + popWords(q))}">Autres résultats (Google)</a></div>`;
 }
 async function findPop(){
