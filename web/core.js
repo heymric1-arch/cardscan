@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "32";
+const APP_VERSION = "33";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */
@@ -98,6 +98,7 @@ function applyGraderUI(){
   $("slabInput").classList.toggle("hide", !!G.loose);
   $("looseInput").classList.toggle("hide", !G.loose);
   $("certCard").classList.toggle("hide", !!G.loose);
+  $("popFind").classList.toggle("hide", grader !== "PSA" && !G.loose);
   updateRecoUI();
   $("salesN").textContent = G.loose ? "1" : "2";
   $("slab").classList.toggle("loose", !!G.loose);

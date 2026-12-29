@@ -82,3 +82,52 @@ function renderPSA(state){
     <div class="mut" style="font-size:12px;margin-top:6px">Fiche officielle du ${new Date(p.at).toLocaleDateString("fr-FR")}
       · <a href="#" onclick="loadPSA(true);return false">actualiser</a></div>`;
 }
+
+/* ---------- Population par nom de carte ---------- */
+const PSA_PROMO = { "SM-P": "Japanese SM Promo", "SV-P": "Japanese SV Promo", "XY-P": "Japanese XY Promo", "BW-P": "Japanese BW Promo", "S-P": "Japanese Sword Shield Promo" };
+/** « Eevee (SM-P 399) » → « Eevee Japanese SM Promo 399 », le texte à coller dans la recherche PSA. */
+function popWords(q){
+  let s = " " + q.replace(/[()/]/g, " ") + " ";
+  for (const [k, v] of Object.entries(PSA_PROMO)) s = s.replace(new RegExp("\\s" + k + "\\s", "i"), " " + v + " ");
+  return s.replace(/\s+/g, " ").trim();
+}
+let popRun = 0;
+async function findPop(){
+  const q = $("popQ").value.trim(), box = $("popBox");
+  if (q.length < 3) { $("popQ").focus(); return; }
+  const run = ++popRun;
+  $("popQ").blur(); $("popBtn").disabled = true;
+  box.classList.remove("hide");
+  box.innerHTML = '<div class="mut"><span class="spin"></span>Recherche de la fiche PSA… (jusqu\'à une minute)</div>';
+  let d;
+  try {
+    const r = await fetch("/api/psa/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) });
+    d = await r.json().catch(() => ({}));
+    if (!r.ok) d = { error: d.error || "Erreur " + r.status };
+  } catch (e) { d = { error: "Serveur injoignable" }; }
+  if (run !== popRun) return;
+  $("popBtn").disabled = false;
+  box.innerHTML = popHTML(q, d);
+}
+function popHTML(q, d){
+  const w = popWords(q), links = `<div class="links" style="margin-top:12px">
+    ${d.specId ? `<a class="btn primary" target="_blank" rel="noopener" href="https://www.psacard.com/spec/psa/${encodeURIComponent(d.specId)}">🔎 Fiche PSA</a>` : ""}
+    <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent("site:psacard.com " + w)}">Google</a></div>`;
+  if (d.error) return `<div class="err" style="font-size:14px">${esc(d.error)}</div>${links}`;
+  const p = d.pop, n10 = p ? p.grades["10"] : d.web && d.web.psa10, n9 = p ? p.grades["9"] : d.web && d.web.psa9, tot = p ? p.total : d.web && d.web.total;
+  const has = [n10, n9, tot].some(v => v != null);
+  const low = p ? Object.entries(p.grades).filter(([g, n]) => +g < 9 && n > 0).sort((a, b) => b[0] - a[0]).map(([g, n]) => `PSA ${g} : ${fmtInt(n)}`).join(" · ") : "";
+  const src = p ? `Population officielle PSA du ${new Date(p.at).toLocaleDateString("fr-FR")}`
+    : has ? `Chiffres trouvés sur <a href="${esc(d.web.source)}" target="_blank" rel="noopener">${esc(d.web.source.split("/")[2].replace("www.", ""))}</a>${d.web.date ? ", " + esc(d.web.date) : ""} : la fiche PSA fait foi` : "";
+  return `<div class="sectionT">📊 Population PSA</div>
+    <div class="psaDesc">${esc((p && p.desc) || d.name || q)}</div>
+    ${has ? `<div class="psaGrid"><div><span>PSA 10</span><b>${fmtInt(n10)}</b></div><div><span>PSA 9</span><b>${fmtInt(n9)}</b></div><div><span>Total gradé</span><b>${fmtInt(tot)}</b></div></div>` : ""}
+    ${n10 != null && tot > 0 && n10 <= tot ? `<div style="margin-top:10px;font-size:14px">${Math.round(n10 / tot * 100)} % des exemplaires gradés ont eu 10.</div>` : ""}
+    ${low ? `<div class="mut" style="font-size:13px;margin-top:6px">${low}</div>` : ""}
+    ${src ? `<div class="mut" style="font-size:12px;margin-top:6px">${src}</div>` : ""}
+    ${!has ? '<div class="mut" style="margin-top:8px">Pas de chiffres trouvés pour cette carte.</div>' : ""}
+    ${!p && d.popError && d.specId ? `<div class="mut" style="font-size:12px;margin-top:4px">${esc(d.popError)}</div>` : ""}
+    ${d.remark ? `<div class="mut" style="font-size:13px;margin-top:8px">⚠️ ${esc(d.remark)}</div>` : ""}
+    <div class="mut" style="font-size:13px;margin-top:8px">${d.specId ? (d.confirmed ? "Vérifie que le nom et le numéro sont bien ceux de ta carte." : "⚠️ Fiche non confirmée : compare bien le nom et le numéro avec ta carte.") : "Fiche exacte non trouvée. Essaie le nom anglais avec le numéro, ou cherche sur Google."}</div>
+    ${links}`;
+}

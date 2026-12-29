@@ -23,7 +23,7 @@ def load_prompts():
     spec = importlib.util.spec_from_file_location("cardscan_server", os.path.join(ROOT, "server.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return {k: getattr(mod, k) for k in ("AI_PROMPT", "SLAB_PROMPT", "SEALED_PROMPT")}
+    return {k: getattr(mod, k) for k in ("AI_PROMPT", "SLAB_PROMPT", "SEALED_PROMPT", "POP_PROMPT")}
 
 
 def load_assets():

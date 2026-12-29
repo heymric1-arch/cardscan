@@ -428,6 +428,20 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
 N'invente pas de produit : ne liste que ce qui est réellement visible. Si rien n'est identifiable, renvoie {"items": []}."""
 
 
+POP_PROMPT = """Trouve sur le web la fiche PSA (PSA population report / auction prices) de cette carte à collectionner : « {{Q}} ».
+Fais une première recherche du type : nom anglais + extension + numéro + "psacard.com auctionprices". Une à trois recherches au maximum.
+PSA nomme les cartes en anglais : traduis le nom si besoin (Évoli = Eevee). SM-P, S-P, SV-P… sont les promos japonaises (« Japanese SM Promo »…).
+Le numéro et l'extension doivent correspondre EXACTEMENT : un même personnage a souvent plusieurs promos presque identiques.
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
+{"name": "nom PSA complet : année, série, carte, #numéro",
+ "psaUrl": "adresse psacard.com de la fiche, recopiée d'un résultat de recherche (elle finit par un identifiant à plusieurs chiffres), sinon null",
+ "psa10": nombre de PSA 10 ou null, "psa9": nombre de PSA 9 ou null, "total": total gradé par PSA ou null,
+ "source": "adresse de la page où tu as lu ces trois chiffres, sinon null",
+ "date": "date de ces chiffres si elle est indiquée, sinon null",
+ "remark": "une phrase en français s'il y a un doute sur la carte, sinon null"}
+Les trois chiffres viennent de la même page, la plus récente possible. N'invente jamais une adresse ni un chiffre : mets null."""
+
+
 def get_key():
     k = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if k:
@@ -480,27 +494,19 @@ def parse_ai_json(text):
     return None
 
 
-def identify(image_b64, media_type="image/jpeg", mode="card"):
-    prompt = {"slab": SLAB_PROMPT, "sealed": SEALED_PROMPT}.get(mode, AI_PROMPT)
-    key = get_key()
-    if not key:
-        return 400, {"error": "Aucune clé API Claude enregistrée."}
+def claude(content, key, max_tokens, parse, extra=None, timeout=60):
+    """Appelle Claude ; si un modèle est indisponible ou répond mal, essaie le suivant."""
     last = None
     for model in model_candidates(key):
-        body = json.dumps({
-            "model": model, "max_tokens": 2000 if mode == "sealed" else 1024,
-            "messages": [{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
-                {"type": "text", "text": prompt}]}],
-        }).encode()
+        body = json.dumps({"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}], **(extra or {})}).encode()
         req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, method="POST", headers={
             "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 resp = json.loads(r.read())
-            text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
-            data = parse_ai_json(text)
+            data = parse(resp)
             if data is None:
+                text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
                 last = (502, "Réponse IA illisible (%s, arrêt : %s) : %s" % (model, resp.get("stop_reason"), text[:300]))
                 continue
             data["model"] = model
@@ -521,11 +527,107 @@ def identify(image_b64, media_type="image/jpeg", mode="card"):
         msg = "Clé API refusée : vérifie-la dans ⚙️."
     elif "credit" in low or "billing" in low:
         msg = "Crédit API épuisé : ajoute du crédit sur console.anthropic.com."
+    elif "web search" in low and code == 400:
+        msg = "La recherche web est désactivée sur ton compte API : active-la sur console.anthropic.com."
     elif code in (429, 529):
         msg = "Service saturé, réessaie dans quelques secondes."
     else:
         msg = f"Erreur API {code}"
     return code, {"error": msg, "detail": detail[:200]}
+
+
+def identify(image_b64, media_type="image/jpeg", mode="card"):
+    prompt = {"slab": SLAB_PROMPT, "sealed": SEALED_PROMPT}.get(mode, AI_PROMPT)
+    key = get_key()
+    if not key:
+        return 400, {"error": "Aucune clé API Claude enregistrée."}
+    return claude([{"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}}, {"type": "text", "text": prompt}],
+                  key, 2000 if mode == "sealed" else 1024,
+                  lambda resp: parse_ai_json("".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")))
+
+
+# ---------- PSA : population par nom de carte ----------
+PSA_POP_API = "https://api.psacard.com/publicapi/pop/GetPSASpecPopulation/"
+SPEC_RE = re.compile(r"^https://(?:www\.)?psacard\.com/(?:auctionprices/[^?#]*|spec/psa)/(\d{5,9})(?:[/?#]|$)", re.I)
+
+
+def psa_spec_id(url):
+    """Identifiant de la carte dans une adresse PSA (les pages /pop/ portent un identifiant de série, pas de carte)."""
+    m = SPEC_RE.match(str(url or ""))
+    return m.group(1) if m else None
+
+
+def psa_pop_norm(d, spec):
+    p = (d or {}).get("PSAPop")
+    if not isinstance(p, dict) or not ("Total" in p or "Grade10" in p):
+        return None
+    grades = {}
+    for g in ("10", "9", "8_5", "8", "7_5", "7", "6_5", "6", "5_5", "5", "4_5", "4", "3_5", "3", "2_5", "2", "1_5", "1"):
+        n = _to_num(p.get("Grade" + g))
+        if n is not None:
+            grades[g.replace("_", ".")] = n + (_to_num(p.get("Grade" + g + "Q")) or 0)
+    return {"specId": str(spec), "desc": d.get("Description") or "", "total": _to_num(p.get("Total")), "grades": grades,
+            "at": int(time.time() * 1000)}
+
+
+def psa_pop(spec):
+    """Population officielle d'une carte. Renvoie (fiche, erreur)."""
+    token = psa_token()
+    if not token:
+        return None, "Jeton PSA non configuré"
+    key = "psapop:" + spec
+    hit = cache_get(key, 24 * 3600)
+    if hit is not None:
+        return hit, None
+    req = urllib.request.Request(PSA_POP_API + spec, headers={"User-Agent": "CardScan/1.0", "Accept": "application/json", "Authorization": "bearer " + token})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            out = psa_pop_norm(valid_json(r.read()), spec)
+        if not out:
+            return None, "PSA n'a pas renvoyé de population pour cette carte"
+        cache_put(key, out)
+        return out, None
+    except urllib.error.HTTPError as e:
+        return None, ("Jeton PSA refusé" if e.code in (401, 403) else "Limite PSA atteinte (100 par jour)" if e.code == 429 else f"PSA : erreur {e.code}")
+    except Exception as e:
+        return None, "PSA injoignable : " + str(e)
+
+
+def pop_result(resp):
+    """Réponse IA + adresses réellement vues dans la recherche web → fiche prête à afficher (None si illisible)."""
+    blocks = resp.get("content") or []
+    urls = [r.get("url") for b in blocks if b.get("type") == "web_search_tool_result" and isinstance(b.get("content"), list) for r in b["content"]]
+    a = parse_ai_json("".join(b.get("text", "") for b in blocks if b.get("type") == "text"))
+    if a is None:
+        return None
+    spec = psa_spec_id(a.get("psaUrl"))
+    src = a.get("source") if str(a.get("source") or "").startswith("https://") and a.get("source") in urls else None
+    web = {"psa10": _to_num(a.get("psa10")), "psa9": _to_num(a.get("psa9")), "total": _to_num(a.get("total")), "source": src,
+           "date": str(a.get("date") or "")[:40]}
+    if not src or all(web[k] is None for k in ("psa10", "psa9", "total")):
+        web = None                                   # un chiffre sans page source vérifiable n'est pas affiché
+    return {"name": str(a.get("name") or "")[:160], "specId": spec, "confirmed": bool(spec) and spec in [psa_spec_id(u) for u in urls],
+            "web": web, "remark": str(a.get("remark") or "")[:240]}
+
+
+def psa_find(q):
+    q = re.sub(r"\s+", " ", re.sub(r'[«»"{}\\]', " ", str(q or ""))).strip()[:90]
+    if len(q) < 3:
+        return 400, {"error": "Écris le nom et le numéro de la carte."}
+    key = "psafind:" + q.lower()
+    out = cache_get(key, 30 * 86400)
+    if out is None:
+        k = get_key()
+        if not k:
+            return 400, {"error": "Aucune clé API Claude enregistrée.", "noKey": True}
+        code, out = claude([{"type": "text", "text": POP_PROMPT.replace("{{Q}}", q)}], k, 1500, pop_result,
+                           {"tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]}, 120)
+        if code != 200:
+            return code, out
+        if out["confirmed"]:
+            cache_put(key, out)
+    pop, err = psa_pop(out["specId"]) if out["specId"] else (None, None)
+    return 200, {**out, "pop": pop, "popError": err}
 
 
 def health():
@@ -625,6 +727,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "Image manquante"})
             mode = payload.get("mode") if payload.get("mode") in ("slab", "sealed") else "card"
             code, obj = identify(m.group(2), m.group(1), mode)
+            return self._json(code, obj)
+        if self.path == "/api/psa/find":
+            code, obj = psa_find(payload.get("q"))
             return self._json(code, obj)
         if self.path == "/api/key":
             k = str(payload.get("key", "")).strip()

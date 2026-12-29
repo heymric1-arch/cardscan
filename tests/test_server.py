@@ -173,6 +173,43 @@ class PSA(unittest.TestCase):
         self.assertEqual(srv.psa_cert("22222222")[0], 429)
 
 
+class PopByName(unittest.TestCase):
+    U = "https://www.psacard.com/auctionprices/tcg-cards/x/eevee-holo/summary/2858315"
+
+    def setUp(self):
+        srv.TCG_CACHE.clear()
+        os.environ.update(PSA_TOKEN="tok", ANTHROPIC_API_KEY="k")
+
+    def tearDown(self):
+        urllib.request.urlopen = REAL_URLOPEN
+        os.environ.pop("PSA_TOKEN", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+
+    def test_find_then_official_pop_then_cache(self):
+        n = []
+        def table(u):
+            n.append(u)
+            if "/models" in u:
+                return b'{"data": []}'
+            if "GetPSASpecPopulation/2858315" in u:
+                return json.dumps({"Description": "EEVEE", "PSAPop": {"Total": 700, "Grade10": 480, "Grade9": 170, "Grade8_5": 1}}).encode()
+            reply = json.dumps({"name": "Eevee", "psaUrl": self.U, "psa10": 1, "psa9": 1, "total": 2, "source": "https://jamais-vu.test/", "date": None, "remark": None})
+            return json.dumps({"stop_reason": "end_turn", "content": [{"type": "web_search_tool_result", "content": [{"url": self.U}]},
+                                                                     {"type": "text", "text": reply}]}).encode()
+        urllib.request.urlopen = fake_urlopen(table)
+        code, d = srv.psa_find("Eevee (SM-P 399)")
+        self.assertEqual(code, 200)
+        self.assertEqual((d["specId"], d["confirmed"], d["web"], d["pop"]["total"], d["pop"]["grades"]["8.5"]), ("2858315", True, None, 700, 1))
+        srv.psa_find("eevee (sm-p 399)")
+        self.assertEqual(sum("/messages" in u for u in n), 1)
+        self.assertEqual(sum("Population" in u for u in n), 1)
+
+    def test_bad_input_and_set_page(self):
+        self.assertEqual(srv.psa_find(" ")[0], 400)
+        self.assertIsNone(srv.psa_spec_id("https://www.psacard.com/pop/tcg-cards/2019/x/162289"))
+        self.assertIsNone(srv.psa_spec_id("https://evil.test/spec/psa/2858315"))
+
+
 class HttpRoutes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

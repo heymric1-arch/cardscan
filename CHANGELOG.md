@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 33 — Population PSA par nom de carte
+- Onglet Scan (PSA et Loose) : tape un nom, une extension et un numéro, ex. « Eevee (SM-P 399) » → PSA 10, PSA 9, total gradé et lien vers la fiche PSA de la carte.
+- Claude trouve la fiche PSA par recherche web (3 recherches max), puis la population vient de l'API officielle PSA (PSA_TOKEN). Sans jeton, les chiffres trouvés sur le web sont affichés avec leur source.
+- Recherche gardée 30 jours et population 24 h : la même carte ne coûte pas deux fois.
+
 ## 32 — Beckett visible
 - La gradation BGS s'affiche « Beckett » dans la liste (la recherche eBay garde « BGS »).
 

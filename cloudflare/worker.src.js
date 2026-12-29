@@ -7,7 +7,7 @@
    Secrets à créer dans Cloudflare (Settings → Variables and Secrets) :
      ACCESS_CODE        ton code d'accès personnel (obligatoire)
      ANTHROPIC_API_KEY  ta clé Claude (optionnelle : sans elle, pas d'IA)
-     PSA_TOKEN          ton jeton PSA, gratuit sur psacard.com/publicapi (optionnel : note, pop et photos des dalles PSA)
+     PSA_TOKEN          ton jeton PSA, gratuit sur psacard.com/publicapi (optionnel : note, pop et photos des dalles PSA, pop par nom de carte)
    ===================================================================== */
 
 const ASSETS = /*__ASSETS__*/{};
@@ -214,27 +214,20 @@ function parseAIJSON(text){
   }
   return null;
 }
-async function identify(req, env, ctx){
-  if (!env.ANTHROPIC_API_KEY) return json({ error: "Aucune clé API Claude configurée dans Cloudflare." }, 400);
-  const body = await req.json().catch(() => ({}));
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(body.image || "");
-  if (!m) return json({ error: "Image manquante" }, 400);
-  const mode = ["slab", "sealed"].includes(body.mode) ? body.mode : "card";
-  const prompt = mode === "slab" ? PROMPTS.SLAB_PROMPT : mode === "sealed" ? PROMPTS.SEALED_PROMPT : PROMPTS.AI_PROMPT;
+/** Appelle Claude ; si un modèle est indisponible ou répond mal, essaie le suivant. Renvoie { out } ou { fail: Response }. */
+async function claude(content, maxTokens, parse, extra, env, ctx){
   let last = null;
   for (const model of await modelCandidates(env, ctx)) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: mode === "sealed" ? 2000 : 1024, messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: m[1], data: m[2] } }, { type: "text", text: prompt }] }] }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }], ...extra }),
     });
     if (r.ok) {
       const resp = await r.json();
-      const text = (resp.content || []).filter(b => b.type === "text").map(b => b.text).join("");
-      const o = parseAIJSON(text);
-      if (o) return json({ ...o, model });
-      last = [502, "Réponse IA illisible (" + model + ", arrêt : " + resp.stop_reason + ") : " + text.slice(0, 300)];
+      const o = parse(resp);
+      if (o) return { out: { ...o, model } };
+      last = [502, "Réponse IA illisible (" + model + ", arrêt : " + resp.stop_reason + ") : " + aiText(resp).slice(0, 300)];
       continue;                                    // on tente le modèle suivant
     }
     const detail = await r.text();
@@ -244,11 +237,83 @@ async function identify(req, env, ctx){
   }
   const [code, detail] = last || [502, ""];
   const low = detail.toLowerCase();
-  if (/^Réponse IA illisible/.test(detail)) return json({ error: detail }, 502);
+  if (/^Réponse IA illisible/.test(detail)) return { fail: json({ error: detail }, 502) };
   const msg = code === 401 ? "Clé API refusée : vérifie-la dans Cloudflare."
     : /credit|billing/.test(low) ? "Crédit API épuisé : ajoute du crédit sur console.anthropic.com."
+    : code === 400 && /web search/.test(low) ? "La recherche web est désactivée sur ton compte API : active-la sur console.anthropic.com."
     : code === 429 || code === 529 ? "Service saturé, réessaie dans quelques secondes." : "Erreur API " + code;
-  return json({ error: msg, detail: detail.slice(0, 200) }, code);
+  return { fail: json({ error: msg, detail: detail.slice(0, 200) }, code) };
+}
+const aiText = resp => (resp.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+async function identify(req, env, ctx){
+  if (!env.ANTHROPIC_API_KEY) return json({ error: "Aucune clé API Claude configurée dans Cloudflare." }, 400);
+  const body = await req.json().catch(() => ({}));
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/s.exec(body.image || "");
+  if (!m) return json({ error: "Image manquante" }, 400);
+  const mode = ["slab", "sealed"].includes(body.mode) ? body.mode : "card";
+  const prompt = mode === "slab" ? PROMPTS.SLAB_PROMPT : mode === "sealed" ? PROMPTS.SEALED_PROMPT : PROMPTS.AI_PROMPT;
+  const { out, fail } = await claude([{ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } }, { type: "text", text: prompt }],
+    mode === "sealed" ? 2000 : 1024, resp => parseAIJSON(aiText(resp)), {}, env, ctx);
+  return fail || json(out);
+}
+
+/* ---------- PSA : population par nom de carte ----------
+   Claude cherche sur le web la fiche PSA de la carte (son identifiant), puis l'API officielle PSA donne la population. */
+/** Identifiant de la carte dans une adresse PSA (les pages /pop/ portent un identifiant de série, pas de carte). */
+function psaSpecId(u){
+  const m = /^https:\/\/(?:www\.)?psacard\.com\/(?:auctionprices\/[^?#]*|spec\/psa)\/(\d{5,9})(?:[/?#]|$)/i.exec(String(u || ""));
+  return m ? m[1] : null;
+}
+function psaPopNorm(d, spec){
+  const p = d && d.PSAPop;
+  if (!p || typeof p !== "object" || !("Total" in p || "Grade10" in p)) return null;
+  const grades = {};
+  for (const g of ["10", "9", "8_5", "8", "7_5", "7", "6_5", "6", "5_5", "5", "4_5", "4", "3_5", "3", "2_5", "2", "1_5", "1"]) {
+    const n = toNum(p["Grade" + g]);
+    if (n != null) grades[g.replace("_", ".")] = n + (toNum(p["Grade" + g + "Q"]) || 0);
+  }
+  return { specId: String(spec), desc: d.Description || "", total: toNum(p.Total), grades, at: Date.now() };
+}
+async function psaPop(spec, env, ctx){
+  if (!env.PSA_TOKEN) return { error: "Jeton PSA non configuré" };
+  const key = "psapop:" + spec, hit = await cacheGet(key);
+  if (hit != null) return { pop: JSON.parse(hit) };
+  try {
+    const r = await fetch("https://api.psacard.com/publicapi/pop/GetPSASpecPopulation/" + spec, { headers: { ...UA, Authorization: "bearer " + env.PSA_TOKEN.trim() } });
+    if (!r.ok) return { error: r.status === 401 || r.status === 403 ? "Jeton PSA refusé" : r.status === 429 ? "Limite PSA atteinte (100 par jour)" : "PSA : erreur " + r.status };
+    const pop = psaPopNorm(validJSON(await r.text()), spec);
+    if (!pop) return { error: "PSA n'a pas renvoyé de population pour cette carte" };
+    ctx.waitUntil(cachePut(key, JSON.stringify(pop), 24 * 3600));
+    return { pop };
+  } catch (e) { return { error: "PSA injoignable : " + e.message }; }
+}
+/** Réponse IA + adresses réellement vues dans la recherche web → fiche prête à afficher (null si illisible). */
+function popResult(resp){
+  const urls = (resp.content || []).filter(b => b.type === "web_search_tool_result" && Array.isArray(b.content)).flatMap(b => b.content.map(r => r.url));
+  const a = parseAIJSON(aiText(resp));
+  if (!a) return null;
+  const spec = psaSpecId(a.psaUrl);
+  const src = /^https:\/\//.test(a.source || "") && urls.includes(a.source) ? a.source : null;
+  let web = { psa10: toNum(a.psa10), psa9: toNum(a.psa9), total: toNum(a.total), source: src, date: String(a.date || "").slice(0, 40) };
+  if (!src || [web.psa10, web.psa9, web.total].every(v => v == null)) web = null;    // un chiffre sans page source vérifiable n'est pas affiché
+  return { name: String(a.name || "").slice(0, 160), specId: spec, confirmed: !!spec && urls.some(u => psaSpecId(u) === spec), web, remark: String(a.remark || "").slice(0, 240) };
+}
+async function psaFind(req, env, ctx){
+  const body = await req.json().catch(() => ({}));
+  const q = String(body.q || "").replace(/[«»"{}\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 90);
+  if (q.length < 3) return json({ error: "Écris le nom et le numéro de la carte." }, 400);
+  const key = "psafind:" + q.toLowerCase(), hit = await cacheGet(key);
+  let out = hit != null ? JSON.parse(hit) : null;
+  if (!out) {
+    if (!env.ANTHROPIC_API_KEY) return json({ error: "Aucune clé API Claude configurée dans Cloudflare.", noKey: true }, 400);
+    const r = await claude([{ type: "text", text: PROMPTS.POP_PROMPT.replace("{{Q}}", () => q) }], 1500, popResult,
+      { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }] }, env, ctx);
+    if (r.fail) return r.fail;
+    out = r.out;
+    if (out.confirmed) ctx.waitUntil(cachePut(key, JSON.stringify(out), 30 * 86400));   // la même carte ne coûte pas deux recherches
+  }
+  const p = out.specId ? await psaPop(out.specId, env, ctx) : {};
+  return json({ ...out, pop: p.pop || null, popError: p.error || null });
 }
 
 /* ---------- état des sources ---------- */
@@ -315,6 +380,7 @@ export default {
       if (path === "/api/config") return json({ ai: !!env.ANTHROPIC_API_KEY, psa: !!env.PSA_TOKEN, hosted: true });
       if (path === "/api/key") return json({ error: "En ligne, la clé se règle dans Cloudflare (secret ANTHROPIC_API_KEY)." }, 400);
       if (path === "/api/identify" && req.method === "POST") return await identify(req, env, ctx);
+      if (path === "/api/psa/find" && req.method === "POST") return await psaFind(req, env, ctx);
       if (path === "/api/fx") { const r = await fxRate(ctx); return json({ USD_EUR: r }, r ? 200 : 502); }
       if (path === "/api/health") return await health(env, ctx);
       let m;

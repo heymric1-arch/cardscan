@@ -464,3 +464,31 @@ def test_psa_without_token_shows_help(app):
     pg.click("text=OK")
     pg.wait_for_timeout(600)
     assert "PSA_TOKEN" in pg.inner_text("#psaBox")
+
+
+def test_pop_by_card_name(app):
+    base = {"name": "2019 Pokemon Japanese SM Promo Eevee-Holo #399", "specId": "2858315", "confirmed": True, "web": None, "remark": "", "popError": None}
+    app.mock("**/api/psa/find", {**base, "pop": {"specId": "2858315", "desc": "EEVEE <b>HOLO</b>", "total": 700, "grades": {"10": 480, "9": 170, "8": 22, "7": 0},
+                                                "at": int(time.time() * 1000)}})
+    pg = app.open()
+    pg.click("button.chip:has-text('PSA')")
+    pg.fill("#popQ", "Eevee (SM-P 399)")
+    pg.click("#popBtn")
+    pg.wait_for_timeout(400)
+    box = pg.inner_text("#popBox")
+    assert json.loads(app.sent["**/api/psa/find"])["q"] == "Eevee (SM-P 399)"
+    assert "480" in box and "170" in box and "700" in box and "69 %" in box and "PSA 8 : 22" in box and "<b>HOLO</b>" in box and "PSA 7" not in box
+    assert pg.get_attribute("#popBox a.primary", "href") == "https://www.psacard.com/spec/psa/2858315"
+    assert app.js("popWords('Eevee (SM-P 399)')") == "Eevee Japanese SM Promo 399"
+    # sans jeton PSA : chiffres du web avec leur source
+    app.mock("**/api/psa/find", {**base, "pop": None, "popError": "Jeton PSA non configuré",
+                                 "web": {"psa10": 409, "psa9": 137, "total": 546, "source": "https://cardwire.com/x", "date": ""}})
+    pg.press("#popQ", "Enter")
+    pg.wait_for_timeout(400)
+    assert "409" in pg.inner_text("#popBox") and "cardwire.com" in pg.inner_text("#popBox")
+    app.mock("**/api/psa/find", {"error": "Crédit API épuisé"}, 400)
+    pg.click("#popBtn")
+    pg.wait_for_timeout(400)
+    assert "Crédit API épuisé" in pg.inner_text("#popBox") and pg.is_enabled("#popBtn")
+    pg.click("button.chip:has-text('CGC')")
+    assert not pg.is_visible("#popFind")

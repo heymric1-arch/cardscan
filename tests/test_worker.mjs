@@ -148,3 +148,31 @@ test("PSA : sans jeton → aide ; fiche + photos normalisées et mises en cache 
   assert.equal((await call("/api/psa/cert/abc", {}, ck)).status, 404);
   delete env.PSA_TOKEN; routes = {};
 });
+
+test("Pop par nom : fiche vérifiée dans les résultats web, population officielle, cache, plan B sans jeton", async () => {
+  const login = await call("/api/login", { method: "POST", body: JSON.stringify({ code: "s3cret" }) });
+  const ck = (login.headers.get("set-cookie") || "").split(";")[0];
+  const find = q => call("/api/psa/find", { method: "POST", body: JSON.stringify({ q }) }, ck);
+  assert.equal((await find("x")).status, 400);
+  assert.equal((await find("Eevee 399")).status, 400);                       // pas de clé Claude
+  env.ANTHROPIC_API_KEY = "k";
+  const U = "https://www.psacard.com/auctionprices/tcg-cards/2019-pokemon-japanese-sm-promo/eevee-holo/summary/2858315", S = "https://cardwire.com/eevee-399";
+  let ai = 0, sent, reply = { name: "Eevee #399", psaUrl: U, psa10: 409, psa9: 137, total: 546, source: S, date: "déc. 2026", remark: null }, seen = [U, S];
+  routes = { "/v1/models": new Response('{"data":[]}'),
+    "/v1/messages": (u, o) => { ai++; sent = JSON.parse(o.body); return new Response(JSON.stringify({ stop_reason: "end_turn", content: [
+      { type: "text", text: "Je cherche." }, { type: "web_search_tool_result", content: seen.map(url => ({ type: "web_search_result", url })) },
+      { type: "web_search_tool_result", content: { type: "web_search_tool_result_error", error_code: "unavailable" } }, { type: "text", text: JSON.stringify(reply) }] })); },
+    "GetPSASpecPopulation/2858315": (u, o) => { assert.equal(o.headers.Authorization, "bearer tok"); return new Response(JSON.stringify({ SpecID: 2858315, Description: "EEVEE", PSAPop: { Total: 700, Grade10: 480, Grade9: 170, Grade8: 20, Grade8Q: 2, Grade8_5: 1 } })); } };
+  let d = await (await find("Eevee (SM-P 399)")).json();                     // sans jeton : chiffres du web, avec source
+  assert.equal(d.specId, "2858315"); assert.equal(d.confirmed, true); assert.equal(d.pop, null); assert.equal(d.web.psa10, 409); assert.match(d.popError, /non configuré/);
+  assert.equal(sent.tools[0].type, "web_search_20250305"); assert.match(sent.messages[0].content[0].text, /Eevee \(SM-P 399\)/);
+  env.PSA_TOKEN = "tok";
+  d = await (await find("eevee  (sm-p 399)")).json();
+  assert.equal(ai, 1, "même carte : pas de 2e recherche payante"); assert.equal(d.pop.total, 700); assert.equal(d.pop.grades["10"], 480); assert.equal(d.pop.grades["8"], 22); assert.equal(d.pop.grades["8.5"], 1);
+  seen = []; reply = { ...reply, psaUrl: U.replace("2858315", "9999999") };   // adresse et source jamais vues dans la recherche
+  d = await (await find("Mew 1")).json();
+  assert.equal(d.confirmed, false); assert.equal(d.web, null);
+  reply = { ...reply, psaUrl: "https://www.psacard.com/pop/tcg-cards/2019/x/162289" };
+  assert.equal((await (await find("Mew 2")).json()).specId, null, "page de série refusée");
+  delete env.PSA_TOKEN; delete env.ANTHROPIC_API_KEY; routes = {};
+});

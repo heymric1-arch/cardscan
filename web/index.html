@@ -42,6 +42,13 @@
     </div>
     <button class="full" style="margin-top:10px" onclick="pickSlabFromGallery()">🖼 Choisir une photo de la galerie</button>
   </div>
+  <div id="popFind">
+    <form class="search" style="margin-top:10px" onsubmit="findPop();return false">
+      <input id="popQ" maxlength="90" enterkeyhint="search" placeholder="Pop PSA : Eevee (SM-P 399)" aria-label="Population PSA par nom de carte">
+      <button id="popBtn" class="primary" type="submit">Pop</button>
+    </form>
+    <div id="popBox" class="card hide" aria-live="polite"></div>
+  </div>
   <div id="looseInput" class="hide">
     <button class="primary full newLoose" style="padding:18px;font-size:17px;border-radius:16px" onclick="newLoose()">📸 Nouvelle carte loose</button>
   </div>
