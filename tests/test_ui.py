@@ -474,6 +474,10 @@ def test_pop_by_card_name(app):
     pg.click("button.chip:has-text('PSA')")
     pg.fill("#popQ", "Eevee (SM-P 399)")
     pg.click("#popBtn")
+    # lien direct immédiat, aucun appel à l'IA
+    assert pg.get_attribute("#popBox a.primary", "href") == "https://duckduckgo.com/?q=%5Csite%3Apsacard.com%2Fspec%2Fpsa%20Eevee%20Japanese%20SM%20Promo%20399"
+    assert "**/api/psa/find" not in app.sent
+    pg.click("#popAI")
     pg.wait_for_timeout(400)
     box = pg.inner_text("#popBox")
     assert json.loads(app.sent["**/api/psa/find"])["q"] == "Eevee (SM-P 399)"
@@ -484,11 +488,13 @@ def test_pop_by_card_name(app):
     app.mock("**/api/psa/find", {**base, "pop": None, "popError": "Jeton PSA non configuré",
                                  "web": {"psa10": 409, "psa9": 137, "total": 546, "source": "https://cardwire.com/x", "date": ""}})
     pg.press("#popQ", "Enter")
+    pg.click("#popAI")
     pg.wait_for_timeout(400)
     assert "409" in pg.inner_text("#popBox") and "cardwire.com" in pg.inner_text("#popBox")
     app.mock("**/api/psa/find", {"error": "Crédit API épuisé"}, 400)
     pg.click("#popBtn")
+    pg.click("#popAI")
     pg.wait_for_timeout(400)
-    assert "Crédit API épuisé" in pg.inner_text("#popBox") and pg.is_enabled("#popBtn")
+    assert "Crédit API épuisé" in pg.inner_text("#popBox") and "duckduckgo.com" in pg.get_attribute("#popBox a.primary", "href")
     pg.click("button.chip:has-text('CGC')")
     assert not pg.is_visible("#popFind")

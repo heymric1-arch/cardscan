@@ -91,12 +91,29 @@ function popWords(q){
   for (const [k, v] of Object.entries(PSA_PROMO)) s = s.replace(new RegExp("\\s" + k + "\\s", "i"), " " + v + " ");
   return s.replace(/\s+/g, " ").trim();
 }
+/** Lien gratuit et sans IA : « \\ » demande à DuckDuckGo d'ouvrir directement le 1er résultat parmi les fiches PSA. */
+const popDirect = q => "https://duckduckgo.com/?q=" + encodeURIComponent("\\site:psacard.com/spec/psa " + popWords(q));
 let popRun = 0;
+function showPopLink(){
+  const q = $("popQ").value.trim(), box = $("popBox");
+  if (q.length < 3) { $("popQ").focus(); return; }
+  popRun++; $("popQ").blur();
+  box.classList.remove("hide");
+  box.innerHTML = `<div class="sectionT">📊 Population PSA</div><div class="psaDesc">${esc(q)}</div>${popLinks(q)}
+    <div class="mut" style="font-size:13px;margin-top:8px">Sur la page PSA, touche « Population ». Vérifie que le numéro est bien celui de ta carte.</div>
+    <button id="popAI" class="ghost tiny" style="margin-top:10px" onclick="findPop()">✨ Afficher les chiffres ici (IA, payant)</button>`;
+}
+function popLinks(q, specId){
+  const direct = specId ? "https://www.psacard.com/spec/psa/" + encodeURIComponent(specId) : popDirect(q);
+  return `<div class="links" style="margin-top:12px">
+    <a class="btn primary" target="_blank" rel="noopener" href="${esc(direct)}">🔎 Ouvrir la fiche PSA</a>
+    <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent("site:psacard.com " + popWords(q))}">Autres résultats (Google)</a></div>`;
+}
 async function findPop(){
   const q = $("popQ").value.trim(), box = $("popBox");
   if (q.length < 3) { $("popQ").focus(); return; }
   const run = ++popRun;
-  $("popQ").blur(); $("popBtn").disabled = true;
+  $("popQ").blur();
   box.classList.remove("hide");
   box.innerHTML = '<div class="mut"><span class="spin"></span>Recherche de la fiche PSA… (jusqu\'à une minute)</div>';
   let d;
@@ -106,13 +123,10 @@ async function findPop(){
     if (!r.ok) d = { error: d.error || "Erreur " + r.status };
   } catch (e) { d = { error: "Serveur injoignable" }; }
   if (run !== popRun) return;
-  $("popBtn").disabled = false;
   box.innerHTML = popHTML(q, d);
 }
 function popHTML(q, d){
-  const w = popWords(q), links = `<div class="links" style="margin-top:12px">
-    ${d.specId ? `<a class="btn primary" target="_blank" rel="noopener" href="https://www.psacard.com/spec/psa/${encodeURIComponent(d.specId)}">🔎 Fiche PSA</a>` : ""}
-    <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent("site:psacard.com " + w)}">Google</a></div>`;
+  const links = popLinks(q, d.specId);
   if (d.error) return `<div class="err" style="font-size:14px">${esc(d.error)}</div>${links}`;
   const p = d.pop, n10 = p ? p.grades["10"] : d.web && d.web.psa10, n9 = p ? p.grades["9"] : d.web && d.web.psa9, tot = p ? p.total : d.web && d.web.total;
   const has = [n10, n9, tot].some(v => v != null);
@@ -128,6 +142,6 @@ function popHTML(q, d){
     ${!has ? '<div class="mut" style="margin-top:8px">Pas de chiffres trouvés pour cette carte.</div>' : ""}
     ${!p && d.popError && d.specId ? `<div class="mut" style="font-size:12px;margin-top:4px">${esc(d.popError)}</div>` : ""}
     ${d.remark ? `<div class="mut" style="font-size:13px;margin-top:8px">⚠️ ${esc(d.remark)}</div>` : ""}
-    <div class="mut" style="font-size:13px;margin-top:8px">${d.specId ? (d.confirmed ? "Vérifie que le nom et le numéro sont bien ceux de ta carte." : "⚠️ Fiche non confirmée : compare bien le nom et le numéro avec ta carte.") : "Fiche exacte non trouvée. Essaie le nom anglais avec le numéro, ou cherche sur Google."}</div>
+    <div class="mut" style="font-size:13px;margin-top:8px">${d.specId ? (d.confirmed ? "Vérifie que le nom et le numéro sont bien ceux de ta carte." : "⚠️ Fiche non confirmée : compare bien le nom et le numéro avec ta carte.") : "Fiche exacte non trouvée par l'IA : essaie le lien ci-dessous, ou le nom anglais avec le numéro."}</div>
     ${links}`;
 }

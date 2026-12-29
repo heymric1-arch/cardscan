@@ -429,7 +429,7 @@ N'invente pas de produit : ne liste que ce qui est réellement visible. Si rien 
 
 
 POP_PROMPT = """Trouve sur le web la fiche PSA (PSA population report / auction prices) de cette carte à collectionner : « {{Q}} ».
-Fais une première recherche du type : nom anglais + extension + numéro + "psacard.com auctionprices". Une à trois recherches au maximum.
+Tu as droit à UNE seule recherche, du type : nom anglais + extension + numéro + "psacard.com auctionprices".
 PSA nomme les cartes en anglais : traduis le nom si besoin (Évoli = Eevee). SM-P, S-P, SV-P… sont les promos japonaises (« Japanese SM Promo »…).
 Le numéro et l'extension doivent correspondre EXACTEMENT : un même personnage a souvent plusieurs promos presque identiques.
 Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
@@ -529,7 +529,9 @@ def claude(content, key, max_tokens, parse, extra=None, timeout=60):
         msg = "Crédit API épuisé : ajoute du crédit sur console.anthropic.com."
     elif "web search" in low and code == 400:
         msg = "La recherche web est désactivée sur ton compte API : active-la sur console.anthropic.com."
-    elif code in (429, 529):
+    elif code == 429:
+        msg = "Limite de ton compte API Claude atteinte (trop de demandes ou de texte en une minute) : réessaie dans une minute."
+    elif code == 529:
         msg = "Service saturé, réessaie dans quelques secondes."
     else:
         msg = f"Erreur API {code}"
@@ -621,7 +623,7 @@ def psa_find(q):
         if not k:
             return 400, {"error": "Aucune clé API Claude enregistrée.", "noKey": True}
         code, out = claude([{"type": "text", "text": POP_PROMPT.replace("{{Q}}", q)}], k, 1500, pop_result,
-                           {"tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]}, 120)
+                           {"tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]}, 120)
         if code != 200:
             return code, out
         if out["confirmed"]:

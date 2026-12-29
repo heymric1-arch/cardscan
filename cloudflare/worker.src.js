@@ -241,7 +241,8 @@ async function claude(content, maxTokens, parse, extra, env, ctx){
   const msg = code === 401 ? "Clé API refusée : vérifie-la dans Cloudflare."
     : /credit|billing/.test(low) ? "Crédit API épuisé : ajoute du crédit sur console.anthropic.com."
     : code === 400 && /web search/.test(low) ? "La recherche web est désactivée sur ton compte API : active-la sur console.anthropic.com."
-    : code === 429 || code === 529 ? "Service saturé, réessaie dans quelques secondes." : "Erreur API " + code;
+    : code === 429 ? "Limite de ton compte API Claude atteinte (trop de demandes ou de texte en une minute) : réessaie dans une minute."
+    : code === 529 ? "Service saturé, réessaie dans quelques secondes." : "Erreur API " + code;
   return { fail: json({ error: msg, detail: detail.slice(0, 200) }, code) };
 }
 const aiText = resp => (resp.content || []).filter(b => b.type === "text").map(b => b.text).join("");
@@ -307,7 +308,7 @@ async function psaFind(req, env, ctx){
   if (!out) {
     if (!env.ANTHROPIC_API_KEY) return json({ error: "Aucune clé API Claude configurée dans Cloudflare.", noKey: true }, 400);
     const r = await claude([{ type: "text", text: PROMPTS.POP_PROMPT.replace("{{Q}}", () => q) }], 1500, popResult,
-      { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }] }, env, ctx);
+      { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1 }] }, env, ctx);
     if (r.fail) return r.fail;
     out = r.out;
     if (out.confirmed) ctx.waitUntil(cachePut(key, JSON.stringify(out), 30 * 86400));   // la même carte ne coûte pas deux recherches

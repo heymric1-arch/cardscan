@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 34 — Lien PSA direct, sans IA
+- « Pop » affiche tout de suite un lien qui ouvre la fiche PSA de la carte (1er résultat DuckDuckGo limité à psacard.com/spec) : gratuit, sans attente.
+- Les chiffres dans l'app via l'IA deviennent optionnels (bouton ✨), avec une seule recherche web au lieu de trois.
+- Erreur 429 de l'API Claude : message exact (limite par minute du compte) au lieu de « Service saturé ».
+
 ## 33 — Population PSA par nom de carte
 - Onglet Scan (PSA et Loose) : tape un nom, une extension et un numéro, ex. « Eevee (SM-P 399) » → PSA 10, PSA 9, total gradé et lien vers la fiche PSA de la carte.
 - Claude trouve la fiche PSA par recherche web (3 recherches max), puis la population vient de l'API officielle PSA (PSA_TOKEN). Sans jeton, les chiffres trouvés sur le web sont affichés avec leur source.
