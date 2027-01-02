@@ -1,0 +1,11 @@
+{
+  "appId": "com.thebreachtcg.cardscan",
+  "appName": "Card Scan",
+  "webDir": "www",
+  "server": {
+    "url": "https://cardscan.heymric1.workers.dev",
+    "cleartext": false,
+    "errorPath": "offline.html"
+  },
+  "android": { "backgroundColor": "#0b0c10" }
+}

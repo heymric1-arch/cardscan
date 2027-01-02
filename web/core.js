@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "38";
+const APP_VERSION = "39";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */
@@ -103,6 +103,7 @@ function applyGraderUI(){
   $("modeSlab").classList.toggle("on", !G.loose);
   $("modeLoose").classList.toggle("on", !!G.loose);
   $("bigScanSub").textContent = G.loose ? "prends la carte en photo : l'app la reconnaît"
+    : typeof nativeScanner === "function" && nativeScanner() ? "scanner Android : vise le code-barres " + gLabel(grader)
     : "BarcodeDetector" in window ? "vise le code-barres de l'étiquette " + gLabel(grader) : "prends la dalle en photo";
   updateRecoUI();
   $("slab").classList.toggle("loose", !!G.loose);

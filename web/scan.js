@@ -67,7 +67,32 @@ function renderIntro(){
 }
 function startScan(){
   if (isLoose(grader)) { newLoose(); return; }
+  if (nativeScanner()) { nativeBarcode(); return; }
   camMode = "slab"; openCam(true);
+}
+/* Appli Android (APK) : scanner de code-barres natif Google ML Kit — caméra pleine qualité, autofocus, zoom optique */
+const nativeScanner = () => { const C = window.Capacitor; return C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.BarcodeScanner; };
+async function nativeBarcode(){
+  const BS = nativeScanner();
+  try {
+    const m = await BS.isGoogleBarcodeScannerModuleAvailable();
+    if (!m.available) {
+      toast("Installation du scanner Google… (une seule fois)");
+      await BS.installGoogleBarcodeScannerModule();
+      $("msg").innerHTML = '<div class="card mut">Le scanner Google s\'installe (quelques secondes, une seule fois). Réappuie sur <b>Scanner</b> dans un instant.</div>';
+      return;
+    }
+    const r = await BS.scan();
+    const d = (r.barcodes || []).map(b => certFromRaw(b.rawValue || b.displayValue)).find(Boolean);
+    if (!d) { if ((r.barcodes || []).length) toast("Code lu, mais pas de n° de certificat dedans"); return; }
+    if (navigator.vibrate) navigator.vibrate(80);
+    await setCert(d); toast("Code-barres lu ✅");
+  } catch (e) {
+    if (/cancel/i.test(e.message || "")) return;                  // l'utilisateur a fermé le scanner
+    logError("scanner natif", e);
+    toast("Scanner natif indisponible : caméra de l'appli à la place");
+    camMode = "slab"; openCam(true);
+  }
 }
 function pickFromGallery(){
   if (isLoose(grader)) { newCurrent(""); cur.saved = false; fillForm(); camMode = "card"; $("photoInput").click(); }

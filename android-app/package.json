@@ -1,0 +1,12 @@
+{
+  "name": "cardscan-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Card Scan : appli Android (l'interface vient du site en ligne, le scan de code-barres est natif)",
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor-mlkit/barcode-scanning": "^9.0.0"
+  }
+}

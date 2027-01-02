@@ -7,7 +7,7 @@ function tab(t){
     $("nav" + n).classList.toggle("on", n === t);
   }
   if (t === "Vault") { renderVault().then(() => refreshPrices(false)); autoHealth(); }
-  if (t === "Settings") { autoHealth(); renderCondSettings(); renderBackupInfo(); renderErrLog(); syncNative(); }
+  if (t === "Settings") { $("apkCard").classList.toggle("hide", !!(typeof nativeScanner === "function" && nativeScanner())); autoHealth(); renderCondSettings(); renderBackupInfo(); renderErrLog(); syncNative(); }
   if (t === "Scan") fillInvSelects();
   if (t === "Sales") renderSales();
   checkBackup();

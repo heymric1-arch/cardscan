@@ -5,3 +5,5 @@ __pycache__/
 .DS_Store
 .pytest_cache/
 .psa_token
+android-app/node_modules/
+android-app/android/

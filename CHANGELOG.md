@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 39 — Appli Android (APK) avec scanner natif
+- Nouvelle appli Android (dossier android-app, construite par GitHub Actions et publiée dans les Releases) : l'interface vient du site en ligne, le scan de code-barres utilise le scanner Google ML Kit (caméra pleine qualité).
+- Dans l'APK, « Scanner » ouvre directement le scanner natif ; sur le web rien ne change.
+- ⚙️ Réglages : lien de téléchargement de l'APK.
+
 ## 38 — Scan code-barres plus net
 - Caméra zoomée ×2 pour les dalles (bouton 1×/2×/3× en haut à gauche) : on tient le téléphone plus loin, l'autofocus reste net.
 - Cadre en forme d'étiquette ; le détecteur lit la zone du cadre en pleine résolution, agrandie, et seulement les formats de code-barres utiles.

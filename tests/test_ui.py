@@ -524,3 +524,14 @@ def test_simplified_scan_screen(app):
     assert pg.is_visible("#keyIn") and pg.is_visible("#condBox") and pg.is_visible("#errLog")
     pg.click("#navVault")
     assert not pg.is_visible("#keyIn") and not pg.is_visible("#healthBox")
+
+
+def test_native_android_scanner(app):
+    pg = app.open()
+    app.js("""window.Capacitor = { isNativePlatform: () => true, Plugins: { BarcodeScanner: {
+        isGoogleBarcodeScannerModuleAvailable: async () => ({ available: true }),
+        scan: async () => ({ barcodes: [{ rawValue: 'https://www.cgccards.com/certlookup/4340250001' }] }) } } }""")
+    pg.click("button.chip:has-text('CGC')")
+    pg.click("#bigScan"); pg.wait_for_timeout(400)
+    assert pg.input_value("#cert") == "4340250001" and pg.is_visible("#result") and not pg.is_visible("#camBox")
+    pg.click("#navSettings"); assert not pg.is_visible("#apkCard")
