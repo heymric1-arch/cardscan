@@ -49,18 +49,19 @@
       <button class="primary" onclick="manualCert()">OK</button>
     </div>
     <button class="ghost full" style="margin-top:10px" onclick="pickFromGallery()">🖼 Choisir une photo de la galerie</button>
-    <details id="popFind" class="popFind">
-      <summary>🔎 Pop PSA par nom de carte</summary>
-      <form class="search" style="margin-top:10px" onsubmit="showPopLink();return false">
-        <input id="popQ" maxlength="90" enterkeyhint="search" placeholder="ex : Eevee (SM-P 399)" aria-label="Population PSA par nom de carte">
-        <button id="popBtn" class="primary" type="submit">Pop</button>
-      </form>
-      <div id="popBox" class="card hide" aria-live="polite"></div>
-    </details>
   </div>
   <div id="looseInput" class="row hide" style="margin-top:12px">
     <button class="ghost" onclick="pickFromGallery()">🖼 Galerie</button>
     <button class="ghost" onclick="searchLoose()">⌨️ Nom ou n°</button>
+  </div>
+
+  <div id="popFind" class="popFind">
+    <div class="miniLbl">Population PSA par nom et numéro</div>
+    <form class="search" onsubmit="showPopLink();return false">
+      <input id="popQ" maxlength="90" enterkeyhint="search" placeholder="ex : Eevee SM-P 399 · Dracaufeu 4/102" aria-label="Population PSA par nom de carte">
+      <button id="popBtn" class="primary" type="submit">Pop</button>
+    </form>
+    <div id="popBox" class="card hide" aria-live="polite"></div>
   </div>
 
   <div id="intro" class="card intro"></div>

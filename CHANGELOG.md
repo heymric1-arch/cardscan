@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 37 — Pop par nom visible
+- La recherche de population PSA par nom et numéro n'est plus repliée : visible directement sur l'écran Scan (carte gradée PSA et carte brute).
+
 ## 36 — Interface simplifiée
 - Scan : choix « Carte gradée / Carte brute » en haut, un gros bouton Scanner. Pour une dalle, le code-barres est lu tout seul dans la caméra (ou capture pour l'IA) ; le n° se tape juste dessous.
 - Mode d'emploi en 3 étapes tant qu'aucune carte n'est ouverte ; la fiche (dalle, population, prix, ajout au Vault) n'apparaît qu'après un scan, avec « Terminé » pour enchaîner.

@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "36";
+const APP_VERSION = "37";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */
@@ -99,7 +99,7 @@ function applyGraderUI(){
   $("slabManual").classList.toggle("hide", !!G.loose);
   $("looseInput").classList.toggle("hide", !G.loose);
   $("certCard").classList.toggle("hide", !!G.loose);
-  $("popFind").classList.toggle("hide", grader !== "PSA");
+  $("popFind").classList.toggle("hide", grader !== "PSA" && !G.loose);
   $("modeSlab").classList.toggle("on", !G.loose);
   $("modeLoose").classList.toggle("on", !!G.loose);
   $("bigScanSub").textContent = G.loose ? "prends la carte en photo : l'app la reconnaît"

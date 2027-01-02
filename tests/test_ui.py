@@ -473,7 +473,6 @@ def test_pop_by_card_name(app):
                                                 "at": int(time.time() * 1000)}})
     pg = app.open()
     pg.click("button.chip:has-text('PSA')")
-    pg.click("#popFind summary")
     pg.fill("#popQ", "Eevee (SM-P 399)")
     pg.click("#popBtn")
     # lien direct immédiat, aucun appel à l'IA
