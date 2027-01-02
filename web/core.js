@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "37";
+const APP_VERSION = "38";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */

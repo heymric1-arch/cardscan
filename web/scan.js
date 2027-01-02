@@ -174,7 +174,7 @@ async function openCam(keepMode){
   $("camBox").classList.toggle("slab", camMode === "slab");
   $("camBox").classList.toggle("sealed", camMode === "sealed");
   $("camHint").textContent = camMode === "sealed" ? "Cadre tous les produits scellés · bien éclairés, de face"
-                         : camMode === "slab" ? ("BarcodeDetector" in window ? "Vise le code-barres : il est lu tout seul · sinon cadre la dalle et capture" : "Cadre toute la dalle, étiquette en haut · évite les reflets")
+                         : camMode === "slab" ? ("BarcodeDetector" in window ? "Mets l'étiquette dans le cadre : le code-barres est lu tout seul" : "Mets l'étiquette de la dalle dans le cadre · évite les reflets")
                                                : "Cadre la carte entière, sans reflet · touche l'écran pour la mise au point";
   if (scanning) stopScan();
   try {
@@ -192,18 +192,60 @@ async function openCam(keepMode){
   try { if ((caps.focusMode || []).includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
   $("torchBtn").classList.toggle("hide", !caps.torch); $("torchBtn").classList.remove("on");
   syncNative();
+  setupZoom(track, caps);
   if (camMode === "slab") liveBarcode();
+}
+/* Zoom optique/numérique du capteur : pour l'étiquette, on zoome ×2 pour pouvoir tenir le téléphone
+   assez loin (trop près, l'autofocus n'arrive plus à faire la mise au point → image floue). */
+let zoomSteps = [], zoomIdx = 0;
+async function setupZoom(track, caps){
+  const z = caps.zoom, btn = $("zoomBtn");
+  zoomSteps = [];
+  if (z && z.max > 1) zoomSteps = [Math.max(1, z.min || 1), ...[2, 3].filter(v => v <= z.max)];
+  btn.classList.toggle("hide", zoomSteps.length < 2);
+  if (zoomSteps.length < 2) return;
+  zoomIdx = camMode === "slab" ? Math.min(1, zoomSteps.length - 1) : 0;
+  await applyZoom(track);
+}
+async function applyZoom(track){
+  const v = zoomSteps[zoomIdx];
+  try { await track.applyConstraints({ advanced: [{ zoom: v }] }); } catch (e) {}
+  $("zoomBtn").textContent = (Math.round(v * 10) / 10) + "×";
+}
+function cycleZoom(){
+  const track = camStream && camStream.getVideoTracks()[0]; if (!track || zoomSteps.length < 2) return;
+  zoomIdx = (zoomIdx + 1) % zoomSteps.length; applyZoom(track);
 }
 /* Dalle : lecture du code-barres en direct dans la caméra (sans appuyer sur Capturer) */
 let liveRun = 0;
 function certFromRaw(raw){ const m = String(raw || "").match(/(\d{6,})\D*$/); const d = m ? m[1] : String(raw || "").replace(/\D/g, ""); return d.length >= 6 ? d : ""; }
-function liveBarcode(){
+const CODE_FORMATS = ["code_128", "code_39", "code_93", "codabar", "itf", "ean_13", "qr_code", "data_matrix"];
+let barcodeDet = null;
+async function getDetector(){
+  if (barcodeDet) return barcodeDet;
+  let fm = CODE_FORMATS;
+  try { const ok = await BarcodeDetector.getSupportedFormats(); fm = CODE_FORMATS.filter(f => ok.includes(f)); } catch (e) {}
+  try { barcodeDet = new BarcodeDetector(fm.length ? { formats: fm } : undefined); } catch (e) { barcodeDet = new BarcodeDetector(); }
+  return barcodeDet;
+}
+/* zone du cadre en pixels réels du capteur, agrandie pour que les barres fines restent nettes pour le détecteur */
+function frameCanvas(v){
+  const r = frameRect(), vw = v.videoWidth, vh = v.videoHeight;
+  const sw = (r.x1 - r.x0) * vw, sh = (r.y1 - r.y0) * vh, sc = Math.min(2.5, Math.max(1, 1400 / sw));
+  const c = document.createElement("canvas"); c.width = Math.round(sw * sc); c.height = Math.round(sh * sc);
+  const x = c.getContext("2d"); x.imageSmoothingEnabled = false;
+  x.drawImage(v, r.x0 * vw, r.y0 * vh, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+async function liveBarcode(){
   if (!("BarcodeDetector" in window)) return;
-  const run = ++liveRun, det = new BarcodeDetector(), v = $("camVideo");
+  const run = ++liveRun, det = await getDetector(), v = $("camVideo"), t0 = Date.now();
+  let n = 0, hinted = false;
   const loop = async () => {
     if (run !== liveRun || !camStream || capturing) return;
     try {
-      for (const c of await det.detect(v)) {
+      const src = v.videoWidth ? (n++ % 3 === 2 ? v : frameCanvas(v)) : null;   // surtout le cadre, parfois l'image entière
+      for (const c of src ? await det.detect(src) : []) {
         const d = certFromRaw(c.rawValue);
         if (d) {
           const snap = v.videoWidth ? shrink(v, v.videoWidth, v.videoHeight) : "";
@@ -212,7 +254,11 @@ function liveBarcode(){
         }
       }
     } catch (e) {}
-    setTimeout(loop, 200);
+    if (!hinted && Date.now() - t0 > 6000) {
+      hinted = true;
+      $("camHint").textContent = "Pas lu ? Éloigne un peu le téléphone, touche l'écran pour la mise au point, ou appuie sur 📸 Capturer";
+    }
+    setTimeout(loop, 150);
   };
   loop();
 }

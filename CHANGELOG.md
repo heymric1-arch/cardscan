@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 38 — Scan code-barres plus net
+- Caméra zoomée ×2 pour les dalles (bouton 1×/2×/3× en haut à gauche) : on tient le téléphone plus loin, l'autofocus reste net.
+- Cadre en forme d'étiquette ; le détecteur lit la zone du cadre en pleine résolution, agrandie, et seulement les formats de code-barres utiles.
+- Après 6 s sans lecture : conseil à l'écran (s'éloigner, toucher pour la mise au point, ou Capturer une photo haute qualité).
+
 ## 37 — Pop par nom visible
 - La recherche de population PSA par nom et numéro n'est plus repliée : visible directement sur l'écran Scan (carte gradée PSA et carte brute).
 

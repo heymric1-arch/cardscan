@@ -340,3 +340,6 @@ nav button i { font-style:normal; font-size:19px; line-height:1.1; }
 .intro .step .n { width:24px; height:24px; flex:none; border-radius:8px; background:rgba(226,35,46,.15); color:var(--red2); display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
 .healthWarn { cursor:pointer; }
 .card a:not(.btn) { color:var(--red2); }
+#camBox.slab .frame { height:auto; width:86%; aspect-ratio:16/7; border-radius:12px; }
+#camBox.slab .frame::before { display:none; }
+.zoomBtn { right:auto; left:10px; font-size:14px; font-weight:700; color:#fff; }

@@ -318,7 +318,7 @@ async function identifyAI(img){
 function pickSlabFromGallery(){ camMode = "slab"; $("photoInput").click(); }
 async function barcodeFromImage(img){
   if (!("BarcodeDetector" in window)) return "";
-  const det = new BarcodeDetector();
+  const det = await getDetector();
   const W = img.naturalWidth, H = img.naturalHeight;
   const tries = [img];
   for (const [y0, h] of [[0, 0.4], [0, 0.25], [0.6, 0.4]]) {       // étiquette en haut (ou en bas si photo retournée)
