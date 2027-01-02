@@ -17,7 +17,8 @@ async function setCert(cert, photo){
   cur.saved = true;
   fillForm(); await saveHist();
   const psa = grader === "PSA" && cert;
-  $("msg").innerHTML = cert ? `<div class="card mut">${esc(gLabel(grader))} #${esc(cert)} ${prev ? "(déjà scanné)" : ""} : ${psa ? "la fiche PSA s'affiche ci-dessous." : "ouvre la fiche officielle, puis tape le nom."}</div>` : "";
+  $("msg").innerHTML = cert && !psa ? `<div class="card mut">${esc(gLabel(grader))} #${esc(cert)} ${prev ? "(déjà scanné)" : ""} : ouvre la fiche officielle, puis tape le nom.</div>` : "";
+  $("slab").scrollIntoView({ behavior: "smooth", block: "start" });
   if (psa) loadPSA();
 }
 function manualCert(){ const c = $("cert").value.replace(/\D/g, ""); if (c) setCert(c); }
@@ -47,6 +48,38 @@ function fillForm(){
   } else { disable($("certLink")); $("certLink").textContent = "🔎 Ouvrir la fiche officielle"; $("certHint").textContent = ""; }
   renderPhoto(); updateLinks(); renderValue(); renderPSA();
   $("addZone").classList.toggle("hide", !cur);
+  $("result").classList.toggle("hide", !cur);
+  renderIntro();
+}
+
+/* ---------- Écran d'accueil du scan : mode d'emploi tant qu'aucune carte n'est ouverte ---------- */
+function renderIntro(){
+  const box = $("intro"); if (!box) return;
+  box.classList.toggle("hide", !!cur);
+  if (cur) return;
+  const loose = isLoose(grader);
+  const steps = loose
+    ? ["📷 Prends la carte en photo", "🔎 L'app la reconnaît et affiche son prix", "＋ Ajoute-la à ton Vault"]
+    : ["📷 Vise le code-barres de l'étiquette (ou tape le n°)", grader === "PSA" ? "📊 Note, population et photos PSA s'affichent" : "🔎 La fiche officielle s'ouvre en un clic",
+       "💶 Prix eBay / Cardmarket, puis ＋ Ajouter au Vault"];
+  box.innerHTML = '<div class="title" style="font-size:15px">Comment ça marche</div>' +
+    steps.map((t, i) => `<div class="step"><span class="n">${i + 1}</span>${t}</div>`).join("");
+}
+function startScan(){
+  if (isLoose(grader)) { newLoose(); return; }
+  camMode = "slab"; openCam(true);
+}
+function pickFromGallery(){
+  if (isLoose(grader)) { newCurrent(""); cur.saved = false; fillForm(); camMode = "card"; $("photoInput").click(); }
+  else pickSlabFromGallery();
+}
+function searchLoose(){
+  newCurrent(""); cur.saved = false; fillForm();
+  $("cands").innerHTML = ""; recoStatus("Tape le numéro ou le nom de la carte.");
+  updateRecoUI(); $("recoCard").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("numIn").focus(), 300);
+}
+function resetScan(){
+  cur = null; $("msg").innerHTML = ""; $("cert").value = ""; fillForm(); updateRecoUI(); window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function renderPhoto(){
@@ -118,10 +151,7 @@ function shrink(source, w, h, max = 1100, q = 0.86){
 /* caméra intégrée (évite qu'Android recharge la page en ouvrant l'appareil photo) */
 let camStream = null;
 let camMode = "card";
-function openSlabCam(){
-  if (!aiOn) { toast("Ajoute d'abord ta clé IA (Vault → ⚙️ IA Claude)"); return; }
-  camMode = "slab"; openCam(true);
-}
+function openSlabCam(){ camMode = "slab"; openCam(true); }
 /* appareil photo natif du téléphone : pleine résolution, autofocus et HDR du téléphone */
 function useNative(){ try { return localStorage.getItem("nativeCam") === "1"; } catch (e) { return false; } }
 function setNative(on){ try { localStorage.setItem("nativeCam", on ? "1" : "0"); } catch (e) {} syncNative(); if (on) toast("L'appareil photo du téléphone s'ouvrira directement"); }
@@ -144,7 +174,7 @@ async function openCam(keepMode){
   $("camBox").classList.toggle("slab", camMode === "slab");
   $("camBox").classList.toggle("sealed", camMode === "sealed");
   $("camHint").textContent = camMode === "sealed" ? "Cadre tous les produits scellés · bien éclairés, de face"
-                         : camMode === "slab" ? "Cadre toute la dalle, étiquette en haut · évite les reflets"
+                         : camMode === "slab" ? ("BarcodeDetector" in window ? "Vise le code-barres : il est lu tout seul · sinon cadre la dalle et capture" : "Cadre toute la dalle, étiquette en haut · évite les reflets")
                                                : "Cadre la carte entière, sans reflet · touche l'écran pour la mise au point";
   if (scanning) stopScan();
   try {
@@ -162,6 +192,29 @@ async function openCam(keepMode){
   try { if ((caps.focusMode || []).includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
   $("torchBtn").classList.toggle("hide", !caps.torch); $("torchBtn").classList.remove("on");
   syncNative();
+  if (camMode === "slab") liveBarcode();
+}
+/* Dalle : lecture du code-barres en direct dans la caméra (sans appuyer sur Capturer) */
+let liveRun = 0;
+function certFromRaw(raw){ const m = String(raw || "").match(/(\d{6,})\D*$/); const d = m ? m[1] : String(raw || "").replace(/\D/g, ""); return d.length >= 6 ? d : ""; }
+function liveBarcode(){
+  if (!("BarcodeDetector" in window)) return;
+  const run = ++liveRun, det = new BarcodeDetector(), v = $("camVideo");
+  const loop = async () => {
+    if (run !== liveRun || !camStream || capturing) return;
+    try {
+      for (const c of await det.detect(v)) {
+        const d = certFromRaw(c.rawValue);
+        if (d) {
+          const snap = v.videoWidth ? shrink(v, v.videoWidth, v.videoHeight) : "";
+          closeCam(); if (navigator.vibrate) navigator.vibrate(80);
+          await setCert(d, snap); toast("Code-barres lu ✅"); return;
+        }
+      }
+    } catch (e) {}
+    setTimeout(loop, 200);
+  };
+  loop();
 }
 let torchOn = false;
 async function toggleTorch(){
@@ -185,6 +238,7 @@ $("camVideo").addEventListener("click", async () => {      // touche = mise au p
   } catch (e) {}
 });
 function closeCam(){
+  liveRun++;
   if (camStream) camStream.getTracks().forEach(t => t.stop());
   camStream = null; torchOn = false; $("camBox").classList.add("hide");
 }
@@ -269,7 +323,7 @@ async function toggleScan(){
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } }); }
   catch (e) { $("msg").innerHTML = '<div class="card err">Accès caméra refusé : ' + esc(e.message) + '</div>'; return; }
   const v = $("video"); v.srcObject = stream; v.style.display = "block"; await v.play();
-  scanning = true; $("scanBtn").textContent = "✖ Arrêter";
+  scanning = true;
   const det = new BarcodeDetector();
   const loop = async () => {
     if (!scanning) return;
@@ -293,7 +347,6 @@ function stopScan(){
   scanning = false;
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; $("video").style.display = "none";
-  $("scanBtn").textContent = "▥ Code-barres";
 }
 
 /* ---------- Historique ---------- */
@@ -323,7 +376,7 @@ async function renderHist(){
 }
 async function openHist(id){
   const x = (await all("history")).find(h => h.id === id); if (!x) return;
-  cur = x; cur.saved = true; fillForm(); $("msg").innerHTML = ""; window.scrollTo(0, 0);
+  cur = x; cur.saved = true; fillForm(); $("msg").innerHTML = ""; $("result").scrollIntoView({ behavior: "smooth", block: "start" });
   loadPSA();
 }
 async function delHist(id){ await del("history", id); renderHist(); }

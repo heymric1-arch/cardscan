@@ -2,14 +2,15 @@
 
 /* ---------- Onglets ---------- */
 function tab(t){
-  for (const n of ["Scan", "Lib", "Vault", "Sales"]) {
+  for (const n of ["Scan", "Lib", "Vault", "Sales", "Settings"]) {
     $("tab" + n).classList.toggle("hide", n !== t);
     $("nav" + n).classList.toggle("on", n === t);
   }
-  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); autoHealth(); renderCondSettings(); }
+  if (t === "Vault") { renderVault().then(() => refreshPrices(false)); autoHealth(); }
+  if (t === "Settings") { autoHealth(); renderCondSettings(); renderBackupInfo(); renderErrLog(); syncNative(); }
   if (t === "Scan") fillInvSelects();
   if (t === "Sales") renderSales();
-  checkBackup(); if (t === "Vault") { renderBackupInfo(); renderErrLog(); }
+  checkBackup();
   if (t !== "Scan" && typeof sellMode !== "undefined" && sellMode) cancelSellMode();
   if (t === "Lib") { if (!lib.stack.length) libOpen(); else libRender(); }
   window.scrollTo(0, 0);

@@ -149,7 +149,7 @@ def test_ai_loose_card_versions_and_price(app):
         else {"pricing": {"cardmarket": {"trend": 500}}} if "/cards/bw6-120" in r.url
         else [{"id": "bw6-120", "localId": "120", "name": "Mew-EX", "image": ""}]))
     pg = app.open()
-    pg.click("button.chip:has-text('Loose')")
+    pg.click("#modeLoose")
     app.js("""(async () => { newCurrent(''); cur.saved=false; fillForm(); const c=document.createElement('canvas'); c.width=60;c.height=84;
               const img=new Image(); img.src=c.toDataURL(); await img.decode(); lastImg=img; await identifyAI(img); })()""")
     pg.wait_for_timeout(1200)
@@ -184,6 +184,7 @@ def test_value_adjusted_to_condition(app):
     body = pg.inner_text("#tabVault")
     assert "NM 100" in body and "× 20 %" in body
     assert app.js("Promise.all(['v1','v2','v3']).then(async ids => { const v = await all('vault'); return ids.map(i => valueOf(v.find(x => x.id === i))); })") == [20, 100, 80]
+    pg.click("#navSettings"); pg.wait_for_timeout(400)
     pg.fill("#condBox input >> nth=6", "50"); pg.keyboard.press("Tab"); pg.wait_for_timeout(300)
     assert app.js("all('vault').then(v => valueOf(v.find(x => x.id === 'v1')))") == 50
 
@@ -196,7 +197,7 @@ def test_number_search_fallback_by_set(app):
         else {"id": "bw6", "cards": [{"id": "bw6-120", "localId": "120", "name": "Mew-EX", "image": ""}]} if r.url.endswith("/sets/bw6")
         else {"pricing": {"cardmarket": {"trend": 80}}}))
     pg = app.open()
-    pg.click("button.chip:has-text('Loose')")
+    pg.click("#modeLoose")
     app.js("newCurrent(''); fillForm(); searchByNumber({n: 120, t: 124}, ['mew'])")
     pg.wait_for_timeout(1000)
     assert "Mew-EX" in pg.inner_text("#cands")
@@ -206,7 +207,7 @@ def test_phone_camera_option(app, img_file):
     app.mock("**/api/identify", {"game": "Pokemon", "name": "Mew-EX", "number": "120/124", "language": "FR", "confidence": 0.95})
     app.mock("**/api/tcgdex/**", [])
     pg = app.open()
-    pg.click("button.chip:has-text('Loose')")
+    pg.click("#modeLoose")
     # 1) bouton dans la caméra intégrée → ouvre l'appareil photo du téléphone (input capture)
     app.js("openCam()")
     pg.wait_for_selector("#camBox:not(.hide)")
@@ -383,12 +384,12 @@ def test_old_database_is_upgraded(app):
 def test_error_journal_records_api_and_ai_failures(app):
     app.mock("**/api/identify", {"error": "Service saturé"}, status=529)
     pg = app.open()
-    pg.click("button.chip:has-text('Loose')")
+    pg.click("#modeLoose")
     app.js("""(async () => { newCurrent(''); fillForm(); const c=document.createElement('canvas'); c.width=10;c.height=14;
               const img=new Image(); img.src=c.toDataURL(); await img.decode(); await identifyAI(img); })()""")
     pg.wait_for_timeout(800)
     app.js("logError('test', new Error('boum'))")
-    pg.click("#navVault")
+    pg.click("#navSettings")
     pg.wait_for_timeout(300)
     log = pg.inner_text("#errLog")
     assert "boum" in log and "/api/identify" in log and "Service saturé" in log and "IA carte" in log
@@ -472,6 +473,7 @@ def test_pop_by_card_name(app):
                                                 "at": int(time.time() * 1000)}})
     pg = app.open()
     pg.click("button.chip:has-text('PSA')")
+    pg.click("#popFind summary")
     pg.fill("#popQ", "Eevee (SM-P 399)")
     pg.click("#popBtn")
     # lien direct immédiat, aucun appel à l'IA
@@ -501,3 +503,25 @@ def test_pop_by_card_name(app):
     assert "Crédit API épuisé" in pg.inner_text("#popBox") and "psacard.com/auctionprices/search" in pg.get_attribute("#popBox a.primary", "href")
     pg.click("button.chip:has-text('CGC')")
     assert not pg.is_visible("#popFind")
+
+
+def test_simplified_scan_screen(app):
+    pg = app.open()
+    assert pg.is_visible("#bigScan") and pg.is_visible("#intro") and not pg.is_visible("#result")
+    pg.click("#modeLoose")
+    assert pg.is_visible("#looseInput") and not pg.is_visible("#graderChips") and not pg.is_visible("#cert")
+    assert "Loose" not in pg.inner_text("#modeSeg") and pg.get_attribute("#modeLoose", "class").find("on") >= 0
+    pg.click("text=⌨️ Nom ou n°")
+    assert pg.is_visible("#result") and not pg.is_visible("#intro")
+    pg.click("#modeSlab")
+    assert pg.is_visible("#cert") and "Loose" not in pg.inner_text("#graderChips")
+    pg.click("button.chip:has-text('Beckett')"); pg.click("#modeLoose"); pg.click("#modeSlab")
+    assert pg.inner_text("#graderChips .chip.on") == "Beckett"           # la société choisie est retenue
+    pg.fill("#cert", "0012345678"); pg.click("text=OK"); pg.wait_for_timeout(300)
+    assert pg.is_visible("#result")
+    pg.click("text=✓ Terminé")
+    assert not pg.is_visible("#result") and pg.is_visible("#intro")
+    pg.click("#navSettings")
+    assert pg.is_visible("#keyIn") and pg.is_visible("#condBox") and pg.is_visible("#errLog")
+    pg.click("#navVault")
+    assert not pg.is_visible("#keyIn") and not pg.is_visible("#healthBox")

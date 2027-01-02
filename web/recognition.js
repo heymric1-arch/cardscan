@@ -255,7 +255,6 @@ async function loadConfig(){
                          : hosted ? "Non configurée : ajoute le secret ANTHROPIC_API_KEY dans Cloudflare (voir le guide)."
                                   : "Non configurée. Colle ta clé API pour une reconnaissance bien plus fiable (toutes les cartes, même holo/full art).";
   $("keyDel").classList.toggle("hide", !aiOn || hosted);
-  $("slabPhotoBtn").classList.toggle("off-soft", !aiOn);
   updateRecoUI();
 }
 async function saveKey(remove){
@@ -342,7 +341,7 @@ async function slabFromImage(img){
   const code = await barcodeFromImage(img);
   if (aiOn) return identifySlab(img, code);
   if (code) { await setCert(code, cur && cur.photo); toast("Code-barres lu ✅"); return; }
-  $("msg").innerHTML = '<div class="card">Pas de code-barres lisible sur cette photo.<br><span class="mut">Tape le n° de cert, ou active l\'IA (Vault → ⚙️) pour lire l\'étiquette.</span></div>';
+  $("msg").innerHTML = '<div class="card">Pas de code-barres lisible sur cette photo.<br><span class="mut">Tape le n° de cert, ou active l\'IA (⚙️ Réglages) pour lire l\'étiquette.</span></div>';
 }
 
 /* --- dalle gradée : lecture de l'étiquette par l'IA --- */

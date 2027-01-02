@@ -161,7 +161,7 @@ async function setQty(id, val){
 
 /* ---------- Scellé : reconnaissance IA de plusieurs produits sur une photo ---------- */
 function openSealedScan(){
-  if (!aiOn) { toast("Ajoute d'abord ta clé IA (Vault → ⚙️ IA Claude)"); return; }
+  if (!aiOn) { toast("Ajoute d'abord ta clé IA (⚙️ Réglages → IA Claude)"); return; }
   $("sheetBody").innerHTML = `
     <div class="title">✨ Scanner du scellé</div>
     <div class="mut">Prends en photo un ou plusieurs produits (displays, ETB, boosters…) : l'IA les repère et compte les exemplaires.</div>
@@ -301,7 +301,7 @@ function renderHealth(d){
   const w = $("healthWarn");
   if (w) {
     w.classList.toggle("hide", !bad.length);
-    w.innerHTML = bad.length ? `⚠️ ${bad.map(c => esc(c.name)).join(", ")} : ${bad.length > 1 ? "problèmes détectés" : esc(bad[0].msg)}.<br><span class="mut">Tes prix déjà connus sont conservés. Envoie-moi ce message si ça dure.</span>` : "";
+    w.innerHTML = bad.length ? `⚠️ ${bad.map(c => esc(c.name)).join(", ")} : ${bad.length > 1 ? "problèmes détectés" : esc(bad[0].msg)}.<br><span class="mut">Tes prix déjà connus sont conservés · touche ici pour le détail.</span>` : "";
   }
 }
 async function autoHealth(){

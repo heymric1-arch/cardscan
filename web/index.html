@@ -29,29 +29,41 @@
     <div class="pill" id="vaultPill">🗃 0 carte</div>
   </header>
 
-  <div class="chips" id="graderChips"></div>
+  <div class="seg full modeSeg" id="modeSeg">
+    <button id="modeSlab" onclick="setScanMode('slab')">🏷 Carte gradée</button>
+    <button id="modeLoose" onclick="setScanMode('loose')">🃏 Carte brute</button>
+  </div>
 
   <div id="slabInput">
-    <div class="search">
-      <input id="cert" inputmode="numeric" placeholder="N° de certificat">
+    <div class="miniLbl">Société de gradation</div>
+    <div class="chips" id="graderChips"></div>
+  </div>
+
+  <button id="bigScan" class="bigScan" onclick="startScan()">
+    <span class="ico">📷</span><span><b>Scanner</b><small id="bigScanSub">vise le code-barres de l'étiquette</small></span>
+  </button>
+
+  <div id="slabManual">
+    <div class="search" style="margin-top:12px">
+      <input id="cert" inputmode="numeric" placeholder="…ou tape le n° de certificat">
       <button class="primary" onclick="manualCert()">OK</button>
     </div>
-    <div class="row" style="margin-top:12px">
-      <button id="scanBtn" class="primary" onclick="toggleScan()">▥ Code-barres</button>
-      <button id="slabPhotoBtn" class="ai" onclick="openSlabCam()">✨ Photo de la dalle</button>
-    </div>
-    <button class="full" style="margin-top:10px" onclick="pickSlabFromGallery()">🖼 Choisir une photo de la galerie</button>
+    <button class="ghost full" style="margin-top:10px" onclick="pickFromGallery()">🖼 Choisir une photo de la galerie</button>
+    <details id="popFind" class="popFind">
+      <summary>🔎 Pop PSA par nom de carte</summary>
+      <form class="search" style="margin-top:10px" onsubmit="showPopLink();return false">
+        <input id="popQ" maxlength="90" enterkeyhint="search" placeholder="ex : Eevee (SM-P 399)" aria-label="Population PSA par nom de carte">
+        <button id="popBtn" class="primary" type="submit">Pop</button>
+      </form>
+      <div id="popBox" class="card hide" aria-live="polite"></div>
+    </details>
   </div>
-  <div id="popFind">
-    <form class="search" style="margin-top:10px" onsubmit="showPopLink();return false">
-      <input id="popQ" maxlength="90" enterkeyhint="search" placeholder="Pop PSA : Eevee (SM-P 399)" aria-label="Population PSA par nom de carte">
-      <button id="popBtn" class="primary" type="submit">Pop</button>
-    </form>
-    <div id="popBox" class="card hide" aria-live="polite"></div>
+  <div id="looseInput" class="row hide" style="margin-top:12px">
+    <button class="ghost" onclick="pickFromGallery()">🖼 Galerie</button>
+    <button class="ghost" onclick="searchLoose()">⌨️ Nom ou n°</button>
   </div>
-  <div id="looseInput" class="hide">
-    <button class="primary full newLoose" style="padding:18px;font-size:17px;border-radius:16px" onclick="newLoose()">📸 Nouvelle carte loose</button>
-  </div>
+
+  <div id="intro" class="card intro"></div>
   <video id="video" playsinline muted></video>
   <div id="camBox" class="hide">
     <div class="camWrap">
@@ -72,6 +84,7 @@
   </div>
   <div id="msg"></div>
 
+  <div id="result">
   <div class="slab" id="slab">
     <div class="label" id="slabLabel">
       <div class="l">
@@ -101,7 +114,7 @@
   </div>
 
   <div class="card" id="certCard">
-    <div class="sectionT"><span class="n">1</span> Certificat & population</div>
+    <div class="sectionT">📊 Certificat & population</div>
     <div class="links">
       <a id="certLink" class="btn off" target="_blank">🔎 Ouvrir la fiche officielle</a>
     </div>
@@ -110,7 +123,7 @@
   </div>
 
   <div class="card">
-    <div class="sectionT"><span class="n" id="salesN">2</span> Ventes & prix</div>
+    <div class="sectionT">💶 Prix & ventes</div>
     <label for="name">Nom de la carte</label>
     <input id="name" placeholder="ex : Dracaufeu 4/102 Base Set" oninput="onEdit()">
     <div class="row">
@@ -141,10 +154,12 @@
       <button id="sellBtn" class="sellBtn full hide" onclick="sellFromScan()">💰 Vendre</button>
     </div>
   </div>
+  <button class="ghost full" style="margin-top:12px" onclick="resetScan()">✓ Terminé · scanner une autre carte</button>
+  </div>
 
   <div class="card">
     <div class="head">
-      <div class="title">Historique</div>
+      <div class="title">Derniers scans</div>
       <button class="ghost tiny" onclick="clearHist()">Vider</button>
     </div>
     <div id="hist"></div>
@@ -194,7 +209,7 @@
     <div><div class="logo">Mon <span>Vault</span></div><div class="sub">Ta collection</div></div>
     <button class="ghost tiny" onclick="openSealedScan()">＋ 📦 Scellé</button>
   </header>
-  <div id="healthWarn" class="healthWarn hide"></div>
+  <div id="healthWarn" class="healthWarn hide" onclick="tab('Settings')"></div>
   <div class="chips" id="invChips"></div>
   <div class="card chartCard">
     <div class="row" style="align-items:center">
@@ -221,35 +236,13 @@
   <div class="search" style="margin-top:10px"><input id="vSearch" placeholder="🔍 Rechercher une carte…" oninput="renderVault()"></div>
   <div class="chips" id="vaultChips" style="margin-top:12px;margin-bottom:0"></div>
   <div id="vault" class="grid" style="margin-top:6px"></div>
-  <div class="card">
-    <div class="head"><div class="title">🩺 État des sources</div><button class="ghost tiny" onclick="runHealth()">Vérifier</button></div>
-    <div class="mut" style="font-size:12px">Bases de prix et IA utilisées par l'app. Si l'une change ou tombe en panne, l'app garde tes derniers prix connus.</div>
-    <div id="healthBox" style="margin-top:8px"><div class="mut">Pas encore vérifié.</div></div>
-  </div>
-  <div class="card">
-    <div class="head"><div class="title">🐞 Journal des erreurs</div>
-      <div><button class="ghost tiny" onclick="copyErrLog()">Copier</button> <button class="ghost tiny" onclick="clearErrLog()">Vider</button></div></div>
-    <div class="mut" style="font-size:12px">Si quelque chose ne marche pas : appuie sur Copier et colle le texte dans la conversation.</div>
-    <div id="errLog" style="margin-top:8px"></div>
-  </div>
-  <div class="card">
-    <div class="title">⚙️ IA Claude</div>
-    <div class="mut" id="aiState">Vérification…</div>
-    <div class="row" style="margin-top:10px">
-      <input id="keyIn" type="password" autocomplete="off" placeholder="Clé API (sk-ant-…)">
-      <button class="primary" style="flex:none" onclick="saveKey()">OK</button>
-    </div>
-    <button id="logoutBtn" class="ghost tiny hide" style="margin-top:8px" onclick="logout()">🔒 Se déconnecter de cet appareil</button>
-    <button id="keyDel" class="ghost tiny hide" style="margin-top:8px" onclick="saveKey(true)">Retirer la clé</button>
-    <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px">
-      <input type="checkbox" id="nativeChk2" onchange="setNative(this.checked)" style="width:auto"> 📷 Photos avec l'appareil photo du téléphone (meilleure qualité)
-    </label>
-  </div>
-  <div class="card">
-    <div class="head"><div class="title">🏷️ Prix selon l'état</div><button class="ghost tiny" onclick="resetCondFactors()">Par défaut</button></div>
-    <div class="mut" style="font-size:13px">Les prix du marché sont ceux d'une carte Near Mint. Pour tes cartes loose, la valeur est ajustée selon leur état (ta valeur saisie à la main n'est jamais modifiée).</div>
-    <div id="condBox" class="condGrid" style="margin-top:8px"></div>
-  </div>
+</section>
+
+<!-- ====================== RÉGLAGES ====================== -->
+<section id="tabSettings" class="hide">
+  <header>
+    <div><div class="logo">Régla<span>ges</span></div><div class="sub">Sauvegarde, IA, prix et dépannage</div></div>
+  </header>
   <div class="card">
     <div class="title">💾 Sauvegarde</div>
     <div class="mut">Tes données (collection, ventes, photos) ne sont que dans Chrome : garde une copie ailleurs.</div>
@@ -268,14 +261,44 @@
     <div class="mut" style="font-size:12px;margin-top:8px">Sur PC : envoie-la-toi par mail ou Drive, ou branche le téléphone et copie le fichier du dossier Téléchargements.</div>
     <input id="importInput" type="file" accept="application/json,.json" class="hide" onchange="importData(this)">
   </div>
+  <div class="card">
+    <div class="title">🤖 IA Claude</div>
+    <div class="mut" id="aiState">Vérification…</div>
+    <div class="row" style="margin-top:10px">
+      <input id="keyIn" type="password" autocomplete="off" placeholder="Clé API (sk-ant-…)">
+      <button class="primary" style="flex:none" onclick="saveKey()">OK</button>
+    </div>
+    <button id="logoutBtn" class="ghost tiny hide" style="margin-top:8px" onclick="logout()">🔒 Se déconnecter de cet appareil</button>
+    <button id="keyDel" class="ghost tiny hide" style="margin-top:8px" onclick="saveKey(true)">Retirer la clé</button>
+    <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px">
+      <input type="checkbox" id="nativeChk2" onchange="setNative(this.checked)" style="width:auto"> 📷 Photos avec l'appareil photo du téléphone (meilleure qualité)
+    </label>
+  </div>
+  <div class="card">
+    <div class="head"><div class="title">🏷️ Prix selon l'état</div><button class="ghost tiny" onclick="resetCondFactors()">Par défaut</button></div>
+    <div class="mut" style="font-size:13px">Les prix du marché sont ceux d'une carte Near Mint. Pour tes cartes loose, la valeur est ajustée selon leur état (ta valeur saisie à la main n'est jamais modifiée).</div>
+    <div id="condBox" class="condGrid" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <div class="head"><div class="title">🩺 État des sources</div><button class="ghost tiny" onclick="runHealth()">Vérifier</button></div>
+    <div class="mut" style="font-size:12px">Bases de prix et IA utilisées par l'app. Si l'une change ou tombe en panne, l'app garde tes derniers prix connus.</div>
+    <div id="healthBox" style="margin-top:8px"><div class="mut">Pas encore vérifié.</div></div>
+  </div>
+  <div class="card">
+    <div class="head"><div class="title">🐞 Journal des erreurs</div>
+      <div><button class="ghost tiny" onclick="copyErrLog()">Copier</button> <button class="ghost tiny" onclick="clearErrLog()">Vider</button></div></div>
+    <div class="mut" style="font-size:12px">Si quelque chose ne marche pas : appuie sur Copier et colle le texte dans la conversation.</div>
+    <div id="errLog" style="margin-top:8px"></div>
+  </div>
 </section>
 
 </main>
 <nav>
-  <button id="navScan" class="on" onclick="tab('Scan')">📷 Scan</button>
-  <button id="navLib" onclick="tab('Lib')">📚 Biblio</button>
-  <button id="navVault" onclick="tab('Vault')">🗃 Vault</button>
-  <button id="navSales" onclick="tab('Sales')">💰 Ventes</button>
+  <button id="navScan" class="on" onclick="tab('Scan')"><i>📷</i>Scan</button>
+  <button id="navVault" onclick="tab('Vault')"><i>🗃</i>Vault</button>
+  <button id="navSales" onclick="tab('Sales')"><i>💰</i>Ventes</button>
+  <button id="navLib" onclick="tab('Lib')"><i>📚</i>Biblio</button>
+  <button id="navSettings" onclick="tab('Settings')"><i>⚙️</i>Réglages</button>
 </nav>
 <div id="sheet" class="sheet hide" onclick="if(event.target===this) closeSheet()">
   <div class="sheetIn"><button class="ghost tiny sheetX" onclick="closeSheet()">✕</button><div id="sheetBody"></div></div>

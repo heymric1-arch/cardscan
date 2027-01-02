@@ -1,5 +1,12 @@
 # Historique des versions
 
+## 36 — Interface simplifiée
+- Scan : choix « Carte gradée / Carte brute » en haut, un gros bouton Scanner. Pour une dalle, le code-barres est lu tout seul dans la caméra (ou capture pour l'IA) ; le n° se tape juste dessous.
+- Mode d'emploi en 3 étapes tant qu'aucune carte n'est ouverte ; la fiche (dalle, population, prix, ajout au Vault) n'apparaît qu'après un scan, avec « Terminé » pour enchaîner.
+- Pop PSA par nom rangée dans un volet repliable.
+- Nouvel onglet ⚙️ Réglages : sauvegarde, clé IA, prix selon l'état, état des sources et journal des erreurs (sortis du Vault, qui ne montre plus que ta collection).
+- Barre du bas à 5 onglets avec icônes.
+
 ## 35 — Recherche PSA officielle
 - « Pop » ouvre la recherche de psacard.com (liste des cartes avec leur numéro) au lieu du 1er résultat DuckDuckGo, qui pouvait ouvrir une autre carte (ex. Pikachu BW-P 229).
 - Noms de séries alignés sur ceux de PSA (BW-P = Black & White Promo, S-P = S Promo), numéros sur 3 chiffres, « 101/109 » → 101.

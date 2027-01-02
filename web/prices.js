@@ -98,7 +98,7 @@ function renderValue(){
   if (cur.value != null) {
     const manual = cur.valueSrc === "ta valeur", f = manual ? 1 : condFactor(cur), v = manual ? cur.value : adjValue(cur, cur.value);
     box.innerHTML = `💶 Valeur ${f !== 1 ? "en état " + esc(cur.grade) : "marché"} : <b>${fmtEUR(v)}</b> <span class="mut">· ${esc(cur.valueSrc || "")}${fxApprox && cur.valueSrc === "TCGplayer" ? " (≈ taux $)" : ""}</span>` +
-      (f !== 1 ? `<br><span class="mut" style="font-size:12px">Prix Near Mint ${fmtEUR(cur.value)} × ${Math.round(f * 100)} % (réglable dans Vault → Prix selon l'état)</span>` : "");
+      (f !== 1 ? `<br><span class="mut" style="font-size:12px">Prix Near Mint ${fmtEUR(cur.value)} × ${Math.round(f * 100)} % (réglable dans ⚙️ Réglages → Prix selon l'état)</span>` : "");
   }
   else if (cur.ref) box.innerHTML = '<span class="mut">💶 Pas de prix marché pour cette carte : tu pourras saisir une valeur dans le Vault.</span>';
   else if (!isLoose(cur.grader)) box.innerHTML = '<span class="mut">💶 Carte gradée : saisis sa valeur estimée dans le Vault.</span>';

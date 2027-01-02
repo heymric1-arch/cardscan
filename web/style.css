@@ -318,3 +318,25 @@ nav button { padding:12px 2px; font-size:12px; }
 .psaGrid b { font-family:"Space Grotesk",sans-serif; font-size:17px; }
 .psaDesc { margin-top:10px; font-size:14px; }
 .psaHint { margin-top:10px; font-size:13px; color:var(--mut); line-height:1.45; }
+
+/* v36 : refonte simplifiée */
+nav { width:min(460px, calc(100% - 16px)); gap:2px; padding:5px; }
+nav button { display:flex; flex-direction:column; align-items:center; gap:2px; padding:7px 2px; font-size:11px; font-weight:600; border-radius:14px; }
+nav button i { font-style:normal; font-size:19px; line-height:1.1; }
+.modeSeg { margin:4px 0 14px; }
+.modeSeg button { padding:12px 6px; font-size:14px; }
+.miniLbl { font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; margin:0 2px 6px; }
+#slabInput .chips { margin-bottom:10px; }
+.bigScan { width:100%; display:flex; align-items:center; gap:14px; text-align:left; padding:20px 18px; border:0; border-radius:20px; color:#fff;
+  background:linear-gradient(135deg, var(--red2), var(--red)); box-shadow:0 14px 34px -12px rgba(226,35,46,.8); }
+.bigScan .ico { font-size:34px; line-height:1; }
+.bigScan b { display:block; font-family:"Space Grotesk",sans-serif; font-size:22px; }
+.bigScan small { display:block; font-size:13px; opacity:.9; font-weight:500; margin-top:2px; }
+.popFind { margin-top:12px; }
+.popFind summary { cursor:pointer; color:var(--mut); font-size:14px; padding:6px 2px; list-style:none; }
+.popFind summary::-webkit-details-marker { display:none; }
+.popFind[open] summary { color:var(--txt); }
+.intro .step { display:flex; align-items:center; gap:10px; margin-top:10px; font-size:14px; }
+.intro .step .n { width:24px; height:24px; flex:none; border-radius:8px; background:rgba(226,35,46,.15); color:var(--red2); display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+.healthWarn { cursor:pointer; }
+.card a:not(.btn) { color:var(--red2); }

@@ -1,6 +1,6 @@
 /* Card Scan · core.js — Outils communs, gradations, base de données locale (IndexedDB) */
 
-const APP_VERSION = "35";
+const APP_VERSION = "36";
 const $ = id => document.getElementById(id);
 
 /* ---------- Journal des erreurs (bloc 🐞 du Vault) ---------- */
@@ -82,7 +82,7 @@ try { grader = localStorage.getItem("cardGrader") || "PSA"; } catch (e) {}
 if (!GRADERS[grader]) grader = "PSA";
 
 function renderChips(){
-  $("graderChips").innerHTML = Object.keys(GRADERS).filter(g => !GRADERS[g].hidden).map(g =>
+  $("graderChips").innerHTML = Object.keys(GRADERS).filter(g => !GRADERS[g].hidden && !GRADERS[g].loose).map(g =>
     `<button class="chip ${g === grader ? "on" : ""}" style="--gc:${GRADERS[g].color}" onclick="pickGrader('${g}')">${esc(gLabel(g))}</button>`).join("");
 }
 function fillGrades(g, keep){
@@ -96,16 +96,28 @@ function applyGraderUI(){
   const G = GRADERS[grader];
   document.documentElement.style.setProperty("--gc", G.color);
   $("slabInput").classList.toggle("hide", !!G.loose);
+  $("slabManual").classList.toggle("hide", !!G.loose);
   $("looseInput").classList.toggle("hide", !G.loose);
   $("certCard").classList.toggle("hide", !!G.loose);
-  $("popFind").classList.toggle("hide", grader !== "PSA" && !G.loose);
+  $("popFind").classList.toggle("hide", grader !== "PSA");
+  $("modeSlab").classList.toggle("on", !G.loose);
+  $("modeLoose").classList.toggle("on", !!G.loose);
+  $("bigScanSub").textContent = G.loose ? "prends la carte en photo : l'app la reconnaît"
+    : "BarcodeDetector" in window ? "vise le code-barres de l'étiquette " + gLabel(grader) : "prends la dalle en photo";
   updateRecoUI();
-  $("salesN").textContent = G.loose ? "1" : "2";
   $("slab").classList.toggle("loose", !!G.loose);
   $("slabLabel").classList.toggle("loose", !!G.loose);
   renderChips();
 }
+/* Carte gradée / carte brute : on retient la dernière société de gradation choisie */
+function setScanMode(m){
+  if (m === "loose") { if (!isLoose(grader)) pickGrader("Loose"); return; }
+  if (!isLoose(grader)) return;
+  let g = "PSA"; try { g = localStorage.getItem("slabGrader") || "PSA"; } catch (e) {}
+  pickGrader(GRADERS[g] && !GRADERS[g].loose ? g : "PSA");
+}
 function pickGrader(g){
+  if (!isLoose(g)) { try { localStorage.setItem("slabGrader", g); } catch (e) {} }
   if (scanning) stopScan();
   grader = g;
   try { localStorage.setItem("cardGrader", g); } catch (e) {}
