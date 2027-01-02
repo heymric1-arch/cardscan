@@ -176,3 +176,8 @@ test("Pop par nom : fiche vérifiée dans les résultats web, population officie
   assert.equal((await (await find("Mew 2")).json()).specId, null, "page de série refusée");
   delete env.PSA_TOKEN; delete env.ANTHROPIC_API_KEY; routes = {};
 });
+
+test("code d'accès : espaces en trop tolérés, majuscules non", async () => {
+  assert.equal((await call("/api/login", { method: "POST", body: JSON.stringify({ code: " s3cret \n" }) })).status, 200);
+  assert.equal((await call("/api/login", { method: "POST", body: JSON.stringify({ code: "S3cret" }) })).status, 401);
+});

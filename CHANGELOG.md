@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 40 — Connexion
+- Code d'accès : les espaces en trop (clavier du téléphone, secret copié-collé) sont ignorés ; plus de majuscule ni de correction automatiques ; bouton 👁 pour voir ce qu'on tape.
+
 ## 39 — Appli Android (APK) avec scanner natif
 - Nouvelle appli Android (dossier android-app, construite par GitHub Actions et publiée dans les Releases) : l'interface vient du site en ligne, le scan de code-barres utilise le scanner Google ML Kit (caméra pleine qualité).
 - Dans l'APK, « Scanner » ouvre directement le scanner natif ; sur le web rien ne change.

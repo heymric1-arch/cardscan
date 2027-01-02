@@ -372,7 +372,9 @@ export default {
     if (path === "/api/login" && req.method === "POST") {
       const { code } = await req.json().catch(() => ({}));
       await new Promise(r => setTimeout(r, 400));          // freine les essais en rafale
-      if (!code || code !== env.ACCESS_CODE) return json({ error: "Code incorrect" }, 401, { "X-CardScan-Auth": "1" });
+      // espaces en trop (clavier du téléphone, secret copié-collé) ignorés des deux côtés
+      const norm = s => String(s || "").normalize("NFC").trim();
+      if (!norm(code) || norm(code) !== norm(env.ACCESS_CODE)) return json({ error: "Code incorrect" }, 401, { "X-CardScan-Auth": "1" });
       return json({ ok: true }, 200, { "Set-Cookie": `cs_auth=${token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict` });
     }
     if (getCookie(req, "cs_auth") !== token) return json({ error: "Code d'accès requis", auth: true }, 401, { "X-CardScan-Auth": "1" });
